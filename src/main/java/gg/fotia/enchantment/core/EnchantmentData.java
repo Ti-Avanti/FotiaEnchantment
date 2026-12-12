@@ -564,9 +564,11 @@ public class EnchantmentData {
             return (T) v;
         }
 
-        /**
-         * 获取不可修改的额外参数视图
-         */
+        public boolean isPercentSpeedBoost() {
+            return "SPEED_BOOST".equalsIgnoreCase(type) && "PERCENT".equalsIgnoreCase(
+                    String.valueOf(extraParams.get("mode")).trim());
+        }
+
         public Map<String, Object> getExtraParamsView() {
             return Collections.unmodifiableMap(extraParams);
         }

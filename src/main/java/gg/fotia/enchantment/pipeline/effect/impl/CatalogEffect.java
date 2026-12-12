@@ -31,11 +31,9 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDropItemEvent;
-import org.bukkit.event.block.BlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDropItemEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -421,7 +419,7 @@ public class CatalogEffect implements Effect {
 
     private static List<Block> resolveBlocks(String target, EffectContext context) {
         Player player = context.getTriggerContext().getPlayer();
-        Block base = contextBlock(context);
+        Block base = context.getTriggerContext().getEventBlock();
         if (base == null && player != null) {
             base = player.getTargetBlockExact(context.getIntParam("distance", 6));
         }
@@ -453,20 +451,6 @@ public class CatalogEffect implements Effect {
             }
         }
         return blocks;
-    }
-
-    private static Block contextBlock(EffectContext context) {
-        Event event = context.getTriggerContext().getEvent();
-        if (event instanceof BlockEvent blockEvent) {
-            return blockEvent.getBlock();
-        }
-        if (event instanceof PlayerInteractEvent interactEvent) {
-            return interactEvent.getClickedBlock();
-        }
-        if (event instanceof ProjectileHitEvent projectileHitEvent) {
-            return projectileHitEvent.getHitBlock();
-        }
-        return null;
     }
 
     private static double amount(EffectContext context, double fallback) {

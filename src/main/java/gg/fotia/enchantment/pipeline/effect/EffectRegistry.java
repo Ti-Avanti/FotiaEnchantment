@@ -3,6 +3,7 @@ package gg.fotia.enchantment.pipeline.effect;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -26,7 +27,7 @@ public class EffectRegistry {
         if (id == null || factory == null) {
             return;
         }
-        String key = id.toUpperCase();
+        String key = id.trim().toUpperCase(Locale.ROOT);
         effectFactories.put(key, factory);
         sharedInstances.remove(key);
     }
@@ -41,7 +42,7 @@ public class EffectRegistry {
         if (id == null) {
             return null;
         }
-        String key = id.toUpperCase();
+        String key = id.trim().toUpperCase(Locale.ROOT);
         Effect cached = sharedInstances.get(key);
         if (cached != null) {
             return cached;

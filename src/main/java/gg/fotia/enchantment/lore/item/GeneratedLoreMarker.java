@@ -65,7 +65,7 @@ final class GeneratedLoreMarker {
         }
 
         List<Component> stripped = stripMarkedPrefix(existingLore, marker);
-        return new StripResult(stripped, false);
+        return new StripResult(stripped, existingLore != null && stripped.size() < existingLore.size());
     }
 
     static boolean clear(FotiaEnchantment plugin, ItemMeta meta) {
@@ -100,6 +100,6 @@ final class GeneratedLoreMarker {
         return lore == null ? List.of() : new ArrayList<>(lore);
     }
 
-    record StripResult(List<Component> lore, boolean metadataChanged) {
+    record StripResult(List<Component> lore, boolean matched) {
     }
 }

@@ -43,21 +43,25 @@ public class ReloadCommand implements SubCommand {
 
     @Override
     public void execute(CommandSender sender, String[] args) {
-        plugin.getReloadService().reload(sender, () -> reportReload(sender));
+        plugin.getReloadService().reload(sender, () -> reportReload(sender), issues -> {
+            if (sender instanceof Player player) {
+                plugin.getMessageHelper().sendMessage(player, "reload-failed");
+                notifyConfigIssues(player, issues, plugin.getMessageHelper());
+            } else {
+                sender.sendMessage("FotiaEnchantment reload failed. Previous settings retained.");
+                notifyConfigIssues(sender, issues);
+            }
+        });
     }
 
     private void reportReload(CommandSender sender) {
-        List<ConfigIssue> configIssues = new java.util.ArrayList<>(plugin.getConfigManager().getConfigIssues());
-        configIssues.addAll(plugin.getEnchantmentManager().getConfigIssues());
         List<UndefinedConflict> undefinedConflicts = plugin.getEnchantmentManager().getUndefinedConflicts();
         if (sender instanceof Player player) {
             MessageHelper messageHelper = plugin.getMessageHelper();
             messageHelper.sendMessage(player, "reload-success");
-            notifyConfigIssues(player, configIssues, messageHelper);
             notifyUndefinedConflicts(player, undefinedConflicts, messageHelper);
         } else {
             sender.sendMessage("FotiaEnchantment configuration reloaded.");
-            notifyConfigIssues(sender, configIssues);
             notifyUndefinedConflicts(sender, undefinedConflicts);
         }
     }

@@ -167,8 +167,13 @@ public final class EnchantmentDescriptionLines {
                     putNumberedPlaceholder(placeholders, placeholderIndexes, "multiplier", actionValue);
             case "LAUNCH" ->
                     putNumberedPlaceholder(placeholders, placeholderIndexes, "power", actionValue);
-            case "SPEED_BOOST" ->
+            case "SPEED_BOOST" -> {
+                if (action.isPercentSpeedBoost()) {
+                    putNumberedPlaceholder(placeholders, placeholderIndexes, "percent", actionValue);
+                } else {
                     putDisplayedLevelFromActionValue(placeholders, placeholderIndexes, "amplifier", actionValue);
+                }
+            }
             case "IGNITE_TARGET" ->
                     putDurationPlaceholders(placeholders, placeholderIndexes, actionValue);
             case "ADD_POTION_SELF", "ADD_POTION_TARGET" ->

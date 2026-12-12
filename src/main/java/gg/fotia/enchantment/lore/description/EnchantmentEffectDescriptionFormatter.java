@@ -198,7 +198,9 @@ public final class EnchantmentEffectDescriptionFormatter {
                 case "LAUNCH" -> phrase("LAUNCH", Map.of("power", number(value(action, level))));
                 case "LIGHTNING" -> phrase("LIGHTNING", Map.of());
                 case "EXPLODE" -> phrase("EXPLODE", Map.of("power", number(param(action, "power", level))));
-                case "SPEED_BOOST" -> phrase("SPEED_BOOST", Map.of(
+                case "SPEED_BOOST" -> action.isPercentSpeedBoost()
+                        ? phrase("SPEED_PERCENT", Map.of("percent", number(value(action, level))))
+                        : phrase("SPEED_BOOST", Map.of(
                         "amplifier", number(value(action, level) + 1),
                         "seconds", ticks(action, level, 100.0)
                 ));

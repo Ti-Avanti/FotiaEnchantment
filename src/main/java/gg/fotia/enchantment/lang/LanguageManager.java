@@ -196,7 +196,8 @@ public class LanguageManager {
                 bundled.load(reader);
             }
 
-            YamlConfiguration external = YamlConfiguration.loadConfiguration(file);
+            YamlConfiguration external = new YamlConfiguration();
+            external.load(file);
             boolean changed = false;
             for (String key : bundled.getKeys(true)) {
                 if (bundled.isConfigurationSection(key)) {
@@ -481,6 +482,9 @@ public class LanguageManager {
             config.load(reader);
             return config;
         } catch (Exception e) {
+            if (configSource != null) {
+                throw new IllegalStateException("无法重载语言文件 " + resourcePath, e);
+            }
             plugin.getLogger().log(Level.WARNING, "Failed to load language file: " + resourcePath, e);
             return null;
         }

@@ -5,7 +5,9 @@ import gg.fotia.enchantment.core.EnchantmentData;
 import gg.fotia.enchantment.pipeline.trigger.TriggerContext;
 import gg.fotia.enchantment.util.ExpressionParser;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -21,6 +23,22 @@ public class ConditionContext {
     private final FotiaEnchantment plugin;
     private final String enchantId;
     private Map<String, Double> variablesView;
+    private List<Runnable> deferred;
+
+    /** 组合条件的子条件也只在整组动作成功执行后提交冷却。 */
+    public void defer(Runnable action) {
+        if (deferred == null) {
+            deferred = new ArrayList<>();
+        }
+        deferred.add(action);
+    }
+
+    public void commitDeferred() {
+        if (deferred != null) {
+            deferred.forEach(Runnable::run);
+            deferred = null;
+        }
+    }
 
     public ConditionContext(TriggerContext triggerContext,
                             EnchantmentData.ConditionConfig config,

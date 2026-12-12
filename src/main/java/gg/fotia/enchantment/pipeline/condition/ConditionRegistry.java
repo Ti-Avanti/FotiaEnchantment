@@ -3,6 +3,7 @@ package gg.fotia.enchantment.pipeline.condition;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -26,7 +27,7 @@ public class ConditionRegistry {
         if (id == null || factory == null) {
             return;
         }
-        String key = id.toLowerCase();
+        String key = id.trim().toLowerCase(Locale.ROOT);
         conditionFactories.put(key, factory);
         sharedInstances.remove(key);
     }
@@ -41,7 +42,7 @@ public class ConditionRegistry {
         if (id == null) {
             return null;
         }
-        String key = id.toLowerCase();
+        String key = id.trim().toLowerCase(Locale.ROOT);
         Condition cached = sharedInstances.get(key);
         if (cached != null) {
             return cached;

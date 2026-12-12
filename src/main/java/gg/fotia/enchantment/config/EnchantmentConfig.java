@@ -13,6 +13,9 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -61,58 +64,50 @@ public class EnchantmentConfig {
 
         File baseDir = new File(plugin.getDataFolder(), "enchantments");
         if (!baseDir.exists() || !baseDir.isDirectory()) {
-            plugin.getLogger().warning("附魔目录不存在: " + baseDir.getAbsolutePath());
+            directoryError(baseDir);
             return;
         }
 
-        int count = 0;
         File[] subDirs = baseDir.listFiles(File::isDirectory);
-        if (subDirs != null) {
-            for (File subDir : subDirs) {
-                File[] files = subDir.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml"));
-                if (files == null) {
-                    continue;
-                }
-                for (File file : files) {
-                    EnchantmentData data = loadEnchantment(file);
-                    if (data == null) {
-                        continue;
-                    }
-                    if (data.getCategory() == null || data.getCategory().isEmpty()) {
-                        data.setCategory(subDir.getName());
-                    }
-                    if (enchantments.containsKey(data.getId())) {
-                        plugin.getLogger().warning("附魔 ID 重复，已忽略: "
-                                + data.getId() + " (来自 " + file.getAbsolutePath() + ")");
-                        continue;
-                    }
-                    sourceFiles.put(data.getId(), file);
-                    enchantments.put(data.getId(), data);
-                    count++;
-                }
-            }
+        if (subDirs == null) {
+            directoryError(baseDir);
+            return;
         }
-
-        // 兼容直接放在 enchantments/ 根目录下的 yml 文件
-        File[] rootFiles = baseDir.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml"));
-        if (rootFiles != null) {
-            for (File file : rootFiles) {
-                EnchantmentData data = loadEnchantment(file);
-                if (data == null) {
-                    continue;
-                }
-                if (enchantments.containsKey(data.getId())) {
-                    plugin.getLogger().warning("附魔 ID 重复，已忽略: "
-                            + data.getId() + " (来自 " + file.getAbsolutePath() + ")");
-                    continue;
-                }
-                sourceFiles.put(data.getId(), file);
-                enchantments.put(data.getId(), data);
-                count++;
-            }
+        for (File directory : subDirs) {
+            loadDirectory(directory, directory.getName());
         }
+        loadDirectory(baseDir, null);
+        plugin.getLogger().info("已加载 " + enchantments.size() + " 个自定义附魔配置");
+    }
 
-        plugin.getLogger().info("已加载 " + count + " 个自定义附魔配置");
+    private void loadDirectory(File directory, String category) {
+        File[] files = directory.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml"));
+        if (files == null) {
+            directoryError(directory);
+            return;
+        }
+        for (File file : files) {
+            EnchantmentData data = loadEnchantment(file);
+            if (data == null) {
+                continue;
+            }
+            if (category != null && (data.getCategory() == null || data.getCategory().isEmpty())) {
+                data.setCategory(category);
+            }
+            if (enchantments.putIfAbsent(data.getId(), data) != null) {
+                ConfigIssue duplicate = issue(data.getId(), file, "id", "附魔 ID 重复: " + data.getId());
+                configIssues.add(duplicate);
+                plugin.getLogger().warning(formatConfigIssue(duplicate));
+                continue;
+            }
+            sourceFiles.put(data.getId(), file);
+        }
+    }
+
+    private void directoryError(File directory) {
+        ConfigIssue issue = issue("", directory, "enchantments", "附魔目录不存在或不可读取");
+        configIssues.add(issue);
+        plugin.getLogger().warning(formatConfigIssue(issue));
     }
 
     /**
@@ -175,12 +170,22 @@ public class EnchantmentConfig {
         if (file == null || !file.exists() || !file.isFile()) {
             return false;
         }
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
-        yaml.set("enabled", enabled);
         try {
-            yaml.save(file);
+            YamlConfiguration yaml = loadYaml(file);
+            if (yaml.getKeys(false).isEmpty()) {
+                return false;
+            }
+            yaml.set("enabled", enabled);
+            Path target = file.toPath().toAbsolutePath();
+            Path temp = Files.createTempFile(target.getParent(), "enchant-", ".tmp");
+            try {
+                yaml.save(temp.toFile());
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(temp);
+            }
             return true;
-        } catch (IOException ex) {
+        } catch (IOException | InvalidConfigurationException ex) {
             return false;
         }
     }
@@ -236,6 +241,9 @@ public class EnchantmentConfig {
         String enchantmentId = resolveIssueId(yaml, file);
         List<ConfigIssue> issues = new ArrayList<>();
 
+        if (yaml.getKeys(false).isEmpty()) {
+            issues.add(issue(enchantmentId, file, "YAML", "附魔配置为空"));
+        }
         validateString(yaml, file, enchantmentId, "id", false, issues);
         validateBoolean(yaml, file, enchantmentId, "enabled", issues);
         validateBoolean(yaml, file, enchantmentId, "curse", issues);
@@ -307,9 +315,27 @@ public class EnchantmentConfig {
         data.setCodexPools(parseCodexPools(yaml.getConfigurationSection("codex-pools")));
 
         // effects
-        data.setEffects(parseEffects(yaml.getList("effects"), file));
+        data.setEffects(parseEffects(upgradeWindwalker(data.getId(), yaml.getList("effects")), file));
 
         return data;
+    }
+
+    /** 只迁移旧版内置效果，保留管理员自定义的动作、条件和文件内容。 */
+    static List<?> upgradeWindwalker(String id, List<?> effects) {
+        if (!"windwalker".equals(id) || effects == null || effects.size() != 1) {
+            return effects;
+        }
+        Map<String, Object> speed = Map.of("type", "SPEED_BOOST", "value", "{level} * 10");
+        Map<String, Object> cloud = Map.of("type", "PARTICLE", "particle", "CLOUD", "count", 2);
+        Map<String, Object> legacy = Map.of("trigger", "HOLD", "conditions", List.of(),
+                "actions", List.of(speed, cloud));
+        if (!legacy.equals(effects.getFirst())) {
+            return effects;
+        }
+        Map<String, Object> corrected = new HashMap<>(speed);
+        corrected.put("mode", "PERCENT");
+        corrected.put("duration", 25);
+        return List.of(Map.of("trigger", "WEAR", "conditions", List.of(), "actions", List.of(corrected, cloud)));
     }
 
     private ObtainSettings parseObtain(YamlConfiguration yaml) {
@@ -403,7 +429,7 @@ public class EnchantmentConfig {
                 continue;
             }
             ConditionConfig cfg = new ConditionConfig();
-            cfg.setType(String.valueOf(type));
+            cfg.setType(String.valueOf(type).trim());
             Object value = map.get("value");
             if (value != null) {
                 cfg.setValue(String.valueOf(value));
@@ -438,7 +464,7 @@ public class EnchantmentConfig {
                 continue;
             }
             ActionConfig cfg = new ActionConfig();
-            cfg.setType(String.valueOf(type));
+            cfg.setType(String.valueOf(type).trim());
             Object value = map.get("value");
             if (value != null) {
                 cfg.setValue(String.valueOf(value));
@@ -709,6 +735,8 @@ public class EnchantmentConfig {
             Object trigger = effect.get("trigger");
             if (!(trigger instanceof String value) || value.isBlank()) {
                 issues.add(issue(enchantmentId, file, effectPath + ".trigger", "缺少必填字段或不是非空字符串"));
+            } else if (!PipelineIds.trigger(value)) {
+                issues.add(issue(enchantmentId, file, effectPath + ".trigger", "未知触发器: " + value));
             }
 
             if (effect.containsKey("cooldown")) {
@@ -721,15 +749,19 @@ public class EnchantmentConfig {
             }
 
             validateConditionList(effect.get("conditions"), effect.containsKey("conditions"),
-                    file, enchantmentId, effectPath + ".conditions", issues);
+                    file, enchantmentId, effectPath + ".conditions", issues, 0);
             validateActionList(effect.get("actions"), effect.containsKey("actions"),
                     file, enchantmentId, effectPath + ".actions", issues);
         }
     }
 
     private static void validateConditionList(Object rawConditions, boolean present, File file, String enchantmentId,
-                                              String path, List<ConfigIssue> issues) {
+                                              String path, List<ConfigIssue> issues, int depth) {
         if (!present) {
+            return;
+        }
+        if (depth > 16) {
+            issues.add(issue(enchantmentId, file, path, "组合条件嵌套过深"));
             return;
         }
         if (!(rawConditions instanceof List<?> conditions)) {
@@ -746,6 +778,14 @@ public class EnchantmentConfig {
             Object type = condition.get("type");
             if (!(type instanceof String value) || value.isBlank()) {
                 issues.add(issue(enchantmentId, file, conditionPath + ".type", "缺少必填字段或不是非空字符串"));
+            } else if (!PipelineIds.condition(value)) {
+                issues.add(issue(enchantmentId, file, conditionPath + ".type", "未知条件: " + value));
+            } else {
+                switch (value.trim().toLowerCase(Locale.ROOT)) {
+                    case "all_of", "any_of", "none_of", "at_least_of" ->
+                            validateConditionList(condition.get("conditions"), true, file, enchantmentId,
+                                    conditionPath + ".conditions", issues, depth + 1);
+                }
             }
         }
     }
@@ -774,6 +814,8 @@ public class EnchantmentConfig {
             Object type = action.get("type");
             if (!(type instanceof String value) || value.isBlank()) {
                 issues.add(issue(enchantmentId, file, actionPath + ".type", "缺少必填字段或不是非空字符串"));
+            } else if (!PipelineIds.action(value)) {
+                issues.add(issue(enchantmentId, file, actionPath + ".type", "未知动作: " + value));
             }
         }
     }

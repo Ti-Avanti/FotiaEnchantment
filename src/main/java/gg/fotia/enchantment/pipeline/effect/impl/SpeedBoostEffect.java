@@ -11,7 +11,7 @@ import org.bukkit.potion.PotionEffectType;
  *
  * <p>参数：
  * <ul>
- *     <li>value - 等级（0 表示 I 级）</li>
+ *     <li>value - 默认使用药水等级（0 表示 I 级），mode 为 PERCENT 时使用移动速度百分比</li>
  *     <li>duration - 持续 ticks，默认 100</li>
  * </ul>
  */
@@ -28,12 +28,12 @@ public class SpeedBoostEffect implements Effect {
         if (player == null) return;
 
         String valueStr = context.getConfigValue();
-        int amplifier = 0;
-        if (valueStr != null && !valueStr.isEmpty()) {
-            amplifier = (int) Math.max(0, context.evaluateExpression(valueStr));
+        double value = valueStr == null || valueStr.isEmpty() ? 0 : Math.max(0, context.evaluateExpression(valueStr));
+        int duration = Math.max(1, context.getIntParam("duration", 100));
+        if (context.getConfig().isPercentSpeedBoost()) {
+            context.getPlugin().getEffectPipeline().getSpeedBoosts().apply(player, value, duration);
+            return;
         }
-        int duration = context.getIntParam("duration", 100);
-
-        player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, Math.max(1, duration), amplifier, true, true, true));
+        player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, duration, (int) value, true, true, true));
     }
 }

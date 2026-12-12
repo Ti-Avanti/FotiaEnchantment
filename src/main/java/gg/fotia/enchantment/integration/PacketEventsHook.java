@@ -225,37 +225,26 @@ public class PacketEventsHook {
             return null;
         }
 
-        ItemStack copy = item.clone();
-        ItemMeta meta = copy.getItemMeta();
-        if (meta == null) return null;
-
-        List<Component> existingLore = EnchantmentLoreCleaner.stripAllGeneratedLore(
-                plugin,
-                item,
-                meta,
-                meta.lore());
-        List<Component> generatedLore = EnchantmentLoreCleaner.localizedGeneratedLore(
-                plugin,
-                player,
-                item,
-                false,
-                false);
-        List<Component> sourceGeneratedLore = EnchantmentLoreCleaner.localizedGeneratedLore(
-                plugin,
-                player,
-                item,
-                true,
-                true);
-        if (generatedLore.isEmpty() && sourceGeneratedLore.isEmpty()) return null;
-
-        BukkitItemFlags.hideEnchantments(meta);
-        List<Component> mergedLore = EnchantmentLoreCleaner.mergeGeneratedLore(existingLore, generatedLore, sourceGeneratedLore);
-        if (generatedLore.isEmpty() && mergedLore.equals(existingLore)) return null;
-        if (mergedLore.equals(sourceMeta.lore()) && BukkitItemFlags.hasHideEnchantments(sourceMeta)) {
+        List<Component> original = sourceMeta.lore();
+        List<Component> mergedLore = EnchantmentLoreCleaner.verifiedPacketLore(plugin, player, item, sourceMeta, original);
+        if (mergedLore == null) {
+            List<Component> existingLore = EnchantmentLoreCleaner.stripAllGeneratedLore(plugin, item, sourceMeta, original);
+            List<Component> generatedLore = EnchantmentLoreCleaner.localizedGeneratedLore(plugin, player, item, false, false);
+            List<Component> sourceGeneratedLore = EnchantmentLoreCleaner.localizedGeneratedLore(plugin, player, item, true, true);
+            if (generatedLore.isEmpty() && sourceGeneratedLore.isEmpty()) {
+                return null;
+            }
+            mergedLore = EnchantmentLoreCleaner.mergeGeneratedLore(existingLore, generatedLore, sourceGeneratedLore);
+        }
+        if (mergedLore.equals(original == null ? List.of() : original)
+                && (mergedLore.isEmpty() || BukkitItemFlags.hasHideEnchantments(sourceMeta))) {
             return null;
         }
-        meta.lore(mergedLore.isEmpty() ? null : mergedLore);
-        copy.setItemMeta(meta);
+        // getItemMeta 已返回副本，只有真正需要改包才克隆物品。
+        ItemStack copy = item.clone();
+        BukkitItemFlags.hideEnchantments(sourceMeta);
+        sourceMeta.lore(mergedLore.isEmpty() ? null : mergedLore);
+        copy.setItemMeta(sourceMeta);
         return copy;
     }
 

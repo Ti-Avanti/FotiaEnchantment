@@ -1,9 +1,9 @@
 package gg.fotia.enchantment.pipeline.trigger.impl;
 
+import gg.fotia.enchantment.pipeline.trigger.TimerEquipment;
 import gg.fotia.enchantment.pipeline.trigger.TriggerContext;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 
 /**
  * 穿戴触发器 - 每秒检查玩家 4 个护甲槽，对每件非空护甲单独触发。
@@ -22,15 +22,13 @@ public class WearTrigger extends AbstractPlayerTimerTrigger {
     }
 
     @Override
-    protected void handlePlayer(Player player) {
-        PlayerInventory inv = player.getInventory();
-        fireIfPresent(player, inv.getHelmet());
-        fireIfPresent(player, inv.getChestplate());
-        fireIfPresent(player, inv.getLeggings());
-        fireIfPresent(player, inv.getBoots());
+    protected void handlePlayer(Player player, TimerEquipment equipment) {
+        for (int slot = TimerEquipment.HELMET; slot < TimerEquipment.SLOTS; slot++) {
+            fireIfPresent(player, equipment.item(slot), equipment);
+        }
     }
 
-    private void fireIfPresent(Player player, ItemStack armor) {
+    private void fireIfPresent(Player player, ItemStack armor, TimerEquipment equipment) {
         if (armor == null || armor.getType().isAir()) {
             return;
         }
@@ -41,6 +39,6 @@ public class WearTrigger extends AbstractPlayerTimerTrigger {
                 .altValue(0)
                 .triggerId(getId())
                 .build();
-        pipeline().executeForItem(ctx, armor);
+        pipeline().executeTimed(ctx, armor, equipment);
     }
 }

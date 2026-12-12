@@ -75,6 +75,7 @@ public final class ConditionStateListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerDeath(PlayerDeathEvent event) {
+        plugin.getEffectPipeline().getSpeedBoosts().clear(event.getEntity());
         UUID playerId = event.getEntity().getUniqueId();
         LastDamageTracker.clear(playerId);
         KillStreakCondition.resetStreak(playerId);
@@ -83,6 +84,7 @@ public final class ConditionStateListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerQuit(PlayerQuitEvent event) {
+        plugin.getEffectPipeline().getSpeedBoosts().clear(event.getPlayer());
         UUID playerId = event.getPlayer().getUniqueId();
         LastDamageTracker.clear(playerId);
         KillStreakCondition.resetStreak(playerId);

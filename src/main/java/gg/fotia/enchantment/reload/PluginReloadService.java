@@ -2,6 +2,7 @@ package gg.fotia.enchantment.reload;
 
 import gg.fotia.enchantment.FotiaEnchantment;
 import gg.fotia.enchantment.config.ConfigManager;
+import gg.fotia.enchantment.config.EnchantmentConfig.ConfigIssue;
 import gg.fotia.enchantment.config.RuntimeConfiguration;
 import gg.fotia.enchantment.config.VanillaConfig;
 import gg.fotia.enchantment.core.EnchantmentManager;
@@ -11,7 +12,10 @@ import gg.fotia.enchantment.util.SchedulerUtils;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
@@ -34,6 +38,10 @@ public final class PluginReloadService {
     }
 
     public void reload(CommandSender sender, Runnable completed) {
+        reload(sender, completed, issues -> notifySender(sender, "reload-failed"));
+    }
+
+    public void reload(CommandSender sender, Runnable completed, Consumer<List<ConfigIssue>> rejected) {
         if (!begin(sender)) {
             return;
         }
@@ -50,6 +58,15 @@ public final class PluginReloadService {
                     enchantments.init();
                     VanillaConfig vanilla = new VanillaConfig(plugin);
                     vanilla.loadAll(defaults);
+                    List<ConfigIssue> issues = new ArrayList<>(config.getConfigIssues());
+                    issues.addAll(enchantments.getConfigIssues());
+                    issues.addAll(vanilla.getConfigIssues());
+                    if (!issues.isEmpty()) {
+                        // 不完整的规则会把仍有效的玩家附魔当成已删除。拒绝整次发布。
+                        onSenderThread(sender, () -> rejected.accept(List.copyOf(issues)));
+                        busy.set(false);
+                        return;
+                    }
                     RuntimeConfiguration prepared = new RuntimeConfiguration(config, language,
                             enchantments, vanilla, new MessageHelper(plugin, language));
                     publish(sender, () -> {

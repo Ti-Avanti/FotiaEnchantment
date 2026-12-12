@@ -46,7 +46,7 @@ effects:
         offset: "0.35"
         at: "TARGET"
       - type: SOUND
-        sound: "entity.soul_escape"
+        sound: "particle.soul_escape"
         volume: "0.6"
         pitch: "1.1"
         at: "TARGET"

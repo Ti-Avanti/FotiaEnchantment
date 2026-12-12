@@ -149,7 +149,7 @@ public final class LocalizedEnchantmentLoreRenderer {
         slotCache = new ConcurrentHashMap<>();
     }
 
-    private static List<Component> render(FotiaEnchantment plugin,
+    static List<Component> render(FotiaEnchantment plugin,
                                           String locale,
                                           ItemStack item,
                                           ItemMeta meta,

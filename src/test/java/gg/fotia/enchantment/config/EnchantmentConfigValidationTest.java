@@ -161,4 +161,30 @@ class EnchantmentConfigValidationTest {
             }
         }
     }
+
+    @Test
+    void rejectsUnknownIdsIncludingNestedConditions() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("applicable-items", List.of("BOOTS"));
+        yaml.set("effects", List.of(Map.of("trigger", "WEARR",
+                "conditions", List.of(Map.of("type", "none_of",
+                        "conditions", List.of(Map.of("type", "chacne")))),
+                "actions", List.of(Map.of("type", "SPEEED_BOOST")))));
+        var issues = EnchantmentConfig.validateForLoad(yaml, tempDir.resolve("invalid.yml").toFile());
+        assertEquals(List.of("effects[0].trigger", "effects[0].conditions[0].conditions[0].type",
+                "effects[0].actions[0].type"), issues.stream().map(EnchantmentConfig.ConfigIssue::path).toList());
+    }
+
+    @Test
+    void migratesOnlyTheExactBundledWindwalkerEffects() {
+        var old = List.of(Map.of("trigger", "HOLD", "conditions", List.of(), "actions",
+                List.of(Map.of("type", "SPEED_BOOST", "value", "{level} * 10"),
+                        Map.of("type", "PARTICLE", "particle", "CLOUD", "count", 2))));
+        var migrated = EnchantmentConfig.upgradeWindwalker("windwalker", old);
+        assertEquals("WEAR", ((Map<?, ?>) migrated.getFirst()).get("trigger"));
+        assertEquals(old, EnchantmentConfig.upgradeWindwalker("custom", old));
+        var custom = List.of(Map.of("trigger", "HOLD", "conditions", List.of(), "actions",
+                List.of(Map.of("type", "SPEED_BOOST", "value", "{level} * 5"))));
+        assertEquals(custom, EnchantmentConfig.upgradeWindwalker("windwalker", custom));
+    }
 }

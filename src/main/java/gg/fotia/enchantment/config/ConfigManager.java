@@ -155,59 +155,40 @@ public class ConfigManager {
         // 保存默认自定义附魔配置
         saveDefaultEnchantments();
 
-        // 加载配置
-        mainConfig = loadConfig("config.yml", issues);
-        if (appendMissingGrindstoneConfig(mainConfig)) {
-            mainConfig = loadConfig("config.yml", issues);
-        }
-        if (ensureEnchantingTableLevelRollConfig(mainConfig)) {
-            mainConfig = loadConfig("config.yml", issues);
-        }
-        if (appendMissingNaturalOreProtectionConfig(mainConfig)) {
-            mainConfig = loadConfig("config.yml", issues);
-        }
-        if (ensureItemValidityBatchConfig(mainConfig)) {
-            mainConfig = loadConfig("config.yml", issues);
-        }
-        rarityConfig = loadConfig("rarity.yml", issues);
-        groupsConfig = loadConfig("groups.yml", issues);
-        loadGuiConfigs(issues);
-        limitsConfig = loadConfig("limits.yml", issues);
-        refreshAndSaveLimitsConfig(limitsConfig);
-        itemsConfig = loadConfig("items/custom-items.yml", issues);
-        refreshAndSaveCustomItemsConfig(itemsConfig);
-        enchantmentBooksConfig = loadConfig("items/enchantment-books.yml", issues);
-        rebuildDerivedCaches();
-        configIssues = List.copyOf(issues);
+        loadFiles(issues);
     }
 
-    /**
-     * 重载所有配置文件
-     */
     public void reload() {
-        List<EnchantmentConfig.ConfigIssue> issues = new ArrayList<>();
         bundledDefaultEnchantmentsInstalled = false;
         saveDefaultGuiConfigs();
+        loadFiles(new ArrayList<>());
+    }
+
+    private void loadFiles(List<EnchantmentConfig.ConfigIssue> issues) {
         mainConfig = loadConfig("config.yml", issues);
-        if (appendMissingGrindstoneConfig(mainConfig)) {
+        if (issues.isEmpty() && appendMissingGrindstoneConfig(mainConfig)) {
             mainConfig = loadConfig("config.yml", issues);
         }
-        if (ensureEnchantingTableLevelRollConfig(mainConfig)) {
+        if (issues.isEmpty() && ensureEnchantingTableLevelRollConfig(mainConfig)) {
             mainConfig = loadConfig("config.yml", issues);
         }
-        if (appendMissingNaturalOreProtectionConfig(mainConfig)) {
+        if (issues.isEmpty() && appendMissingNaturalOreProtectionConfig(mainConfig)) {
             mainConfig = loadConfig("config.yml", issues);
         }
-        if (ensureItemValidityBatchConfig(mainConfig)) {
+        if (issues.isEmpty() && ensureItemValidityBatchConfig(mainConfig)) {
             mainConfig = loadConfig("config.yml", issues);
         }
         rarityConfig = loadConfig("rarity.yml", issues);
         groupsConfig = loadConfig("groups.yml", issues);
         loadGuiConfigs(issues);
         limitsConfig = loadConfig("limits.yml", issues);
-        refreshAndSaveLimitsConfig(limitsConfig);
+        if (issues.isEmpty()) {
+            refreshAndSaveLimitsConfig(limitsConfig);
+        }
         itemsConfig = loadConfig("items/custom-items.yml", issues);
-        refreshAndSaveCustomItemsConfig(itemsConfig);
+        if (issues.isEmpty()) {
+            refreshAndSaveCustomItemsConfig(itemsConfig);
+        }
         enchantmentBooksConfig = loadConfig("items/enchantment-books.yml", issues);
         rebuildDerivedCaches();
         configIssues = List.copyOf(issues);
@@ -442,7 +423,7 @@ public class ConfigManager {
         }
 
         try {
-            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+            YamlConfiguration yaml = EnchantmentConfig.loadYaml(file);
             String path = "menus.enchantment-guide.items.enchantment.lore";
             List<String> current = yaml.getStringList(path);
             List<String> refreshed = refreshEnchantmentGuideLore(current);
@@ -450,7 +431,7 @@ public class ConfigManager {
                 yaml.set(path, refreshed);
                 yaml.save(file);
             }
-        } catch (IOException ex) {
+        } catch (IOException | org.bukkit.configuration.InvalidConfigurationException ex) {
             plugin.getLogger().warning("无法更新图鉴 GUI 配置: " + resourcePath + "，" + ex.getMessage());
         }
     }

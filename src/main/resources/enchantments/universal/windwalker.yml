@@ -1,7 +1,7 @@
 # ============================================
-# 御风 (Windwalker)
-# EN: Windwalker (御风)
-# 持有/穿戴时持续提供移动速度加成
+# 疾风步 (Windwalker)
+# EN: Windwalker (疾风步)
+# 穿戴时持续提供移动速度加成
 # 被动型附魔，持续生效无需触发
 # ============================================
 
@@ -56,13 +56,16 @@ codex-pools:
 # 效果配置（核心：Trigger → Condition → Effect 管道）
 # EN: Effect configuration; core pipeline is Trigger -> Condition -> Effect
 effects:
-  # 持续持有/穿戴时提供速度加成
-  - trigger: HOLD
+  # 持续穿戴时提供速度加成
+  - trigger: WEAR
     conditions: []
     actions:
       # 提供移动速度加成（百分比增加）
       - type: SPEED_BOOST
+        mode: PERCENT
         value: "{level} * 10"
+        # 每 20 tick 刷新，脱下后短暂延时自动移除，不叠加同类加速。
+        duration: 25
       # 风之粒子特效（轻微的视觉反馈）
       - type: PARTICLE
         particle: CLOUD

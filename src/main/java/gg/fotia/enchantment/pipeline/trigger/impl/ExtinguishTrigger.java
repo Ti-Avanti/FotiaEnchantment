@@ -4,8 +4,6 @@ import gg.fotia.enchantment.FotiaEnchantment;
 import gg.fotia.enchantment.pipeline.EffectPipeline;
 import gg.fotia.enchantment.pipeline.trigger.Trigger;
 import gg.fotia.enchantment.pipeline.trigger.TriggerContext;
-import gg.fotia.enchantment.util.SchedulerUtils;
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -13,7 +11,6 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 
-import java.util.ArrayList;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ExtinguishTrigger implements Trigger, Listener {
 
     private EffectPipeline pipeline;
-    private Object task;
+    private Runnable unsubscribe;
     private final Set<UUID> burning = ConcurrentHashMap.newKeySet();
     private volatile boolean active;
 
@@ -41,21 +38,8 @@ public class ExtinguishTrigger implements Trigger, Listener {
         this.active = true;
         FotiaEnchantment plugin = FotiaEnchantment.getInstance();
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
-        this.task = SchedulerUtils.runTaskTimer(plugin, this::tick, 5L, 5L);
-    }
-
-    private void tick() {
-        if (!active) {
-            return;
-        }
-        for (Player player : new ArrayList<>(Bukkit.getOnlinePlayers())) {
-            dispatchPlayer(player);
-        }
-    }
-
-    private void dispatchPlayer(Player player) {
-        SchedulerUtils.runEntityTask(FotiaEnchantment.getInstance(), player, () -> {
-            if (active && player.isOnline()) {
+        unsubscribe = pipeline.getPlayerTimers().subscribe(5L, player -> {
+            if (active) {
                 handlePlayer(player);
             }
         });
@@ -90,8 +74,10 @@ public class ExtinguishTrigger implements Trigger, Listener {
     @Override
     public void unregister() {
         active = false;
-        SchedulerUtils.cancelTask(task);
-        task = null;
+        if (unsubscribe != null) {
+            unsubscribe.run();
+            unsubscribe = null;
+        }
         burning.clear();
         HandlerList.unregisterAll(this);
     }

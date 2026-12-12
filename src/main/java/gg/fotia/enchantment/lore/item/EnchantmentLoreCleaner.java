@@ -34,7 +34,7 @@ public final class EnchantmentLoreCleaner {
 
         List<Component> originalLore = meta.lore();
         GeneratedLoreMarker.StripResult marked = GeneratedLoreMarker.strip(plugin, meta, originalLore);
-        List<Component> retainedLore = stripLegacyGeneratedLore(plugin, item, marked.lore(), true, true);
+        List<Component> retainedLore = retainExternalLore(plugin, item, marked);
         boolean markerChanged = GeneratedLoreMarker.clear(plugin, meta);
         boolean changed = markerChanged || !sameLore(originalLore, retainedLore);
         if (!changed) {
@@ -102,7 +102,20 @@ public final class EnchantmentLoreCleaner {
             return copy(existingLore);
         }
         GeneratedLoreMarker.StripResult marked = GeneratedLoreMarker.strip(plugin, meta, existingLore);
-        return stripLegacyGeneratedLore(plugin, item, marked.lore(), true, true);
+        return retainExternalLore(plugin, item, marked);
+    }
+
+    /** 返回 null 表示存在未验证的旧 Lore，需走多语言兼容清理。 */
+    public static List<Component> verifiedPacketLore(FotiaEnchantment plugin, Player player,
+                                                      ItemStack item, ItemMeta meta, List<Component> original) {
+        var marked = GeneratedLoreMarker.strip(plugin, meta, original);
+        if (!marked.matched() && !marked.lore().isEmpty()) {
+            return null;
+        }
+        String locale = plugin.getLanguageManager().getPlayerLocale(player);
+        List<Component> generated = LocalizedEnchantmentLoreRenderer.render(
+                plugin, locale, item, meta, false, false);
+        return prependGeneratedLore(marked.lore(), generated);
     }
 
     public static List<Component> localizedGeneratedLore(FotiaEnchantment plugin,
@@ -168,8 +181,8 @@ public final class EnchantmentLoreCleaner {
 
         List<Component> originalLore = meta.lore();
         GeneratedLoreMarker.StripResult marked = GeneratedLoreMarker.strip(plugin, meta, originalLore);
-        List<Component> retainedLore = stripLegacyGeneratedLore(plugin, item, marked.lore(), true, true);
-        if (source != null && !source.getType().isAir()) {
+        List<Component> retainedLore = retainExternalLore(plugin, item, marked);
+        if (!marked.matched() && !retainedLore.isEmpty() && source != null && !source.getType().isAir()) {
             retainedLore = stripVariants(
                     retainedLore,
                     LocalizedEnchantmentLoreRenderer.renderAllLocales(plugin, source, true, true));
@@ -179,6 +192,7 @@ public final class EnchantmentLoreCleaner {
                 plugin,
                 plugin.getLanguageManager().getDefaultLanguage(),
                 item,
+                meta,
                 false,
                 false);
         List<Component> mergedLore = prependGeneratedLore(retainedLore, generatedLore);
@@ -191,6 +205,15 @@ public final class EnchantmentLoreCleaner {
         meta.lore(mergedLore.isEmpty() ? null : mergedLore);
         item.setItemMeta(meta);
         return true;
+    }
+
+    /** 已验证的前缀之后是外部 Lore，不能再次通过文字猜测并删除。 */
+    private static List<Component> retainExternalLore(FotiaEnchantment plugin, ItemStack item,
+                                                       GeneratedLoreMarker.StripResult marked) {
+        if (marked.matched() || marked.lore().isEmpty()) {
+            return marked.lore();
+        }
+        return stripLegacyGeneratedLore(plugin, item, marked.lore(), true, true);
     }
 
     private static List<Component> stripLegacyGeneratedLore(FotiaEnchantment plugin,

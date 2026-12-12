@@ -8,6 +8,7 @@ import org.bukkit.entity.Player;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** 合并同一 tick 到期的定时触发器，每名玩家只投递一次实体任务。 */
@@ -22,7 +23,11 @@ public final class PlayerTimerDispatcher {
         this.plugin = plugin;
     }
 
-    public synchronized Runnable subscribe(long interval, Consumer<Player> action) {
+    public Runnable subscribe(long interval, Consumer<Player> action) {
+        return subscribe(interval, (player, equipment) -> action.accept(player));
+    }
+
+    public synchronized Runnable subscribe(long interval, BiConsumer<Player, TimerEquipment> action) {
         Subscription subscription = new Subscription(Math.max(1L, interval), action);
         subscription.nextTick = tick + subscription.interval;
         subscriptions.add(subscription);
@@ -67,10 +72,11 @@ public final class PlayerTimerDispatcher {
                 if (!player.isOnline()) {
                     return;
                 }
+                TimerEquipment equipment = new TimerEquipment(player.getInventory());
                 for (Subscription subscription : due) {
                     if (subscription.active) {
                         try {
-                            subscription.action.accept(player);
+                            subscription.action.accept(player, equipment);
                         } catch (RuntimeException ex) {
                             plugin.getLogger().log(java.util.logging.Level.WARNING,
                                     "执行定时附魔触发器失败", ex);
@@ -90,11 +96,11 @@ public final class PlayerTimerDispatcher {
 
     private static final class Subscription {
         private final long interval;
-        private final Consumer<Player> action;
+        private final BiConsumer<Player, TimerEquipment> action;
         private volatile boolean active = true;
         private long nextTick;
 
-        private Subscription(long interval, Consumer<Player> action) {
+        private Subscription(long interval, BiConsumer<Player, TimerEquipment> action) {
             this.interval = interval;
             this.action = action;
         }

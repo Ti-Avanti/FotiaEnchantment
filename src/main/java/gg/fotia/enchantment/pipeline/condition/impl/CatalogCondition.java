@@ -22,10 +22,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Tameable;
-import org.bukkit.event.Event;
-import org.bukkit.event.block.BlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -177,7 +174,7 @@ public class CatalogCondition implements Condition {
             case "trigger_value_above" -> context.getTriggerContext().getValue() > number(context, "value", 0);
             case "trigger_value_below" -> context.getTriggerContext().getValue() < number(context, "value", 0);
             case "alt_value_present" -> context.getTriggerContext().getAltValue() != 0.0D;
-            case "context_has_block" -> eventBlock(context.getTriggerContext().getEvent()) != null;
+            case "context_has_block" -> context.getTriggerContext().getEventBlock() != null;
             case "context_has_projectile" -> context.getTriggerContext().getEvent() instanceof org.bukkit.event.entity.ProjectileHitEvent;
 
             case "is_op" -> player.isOp();
@@ -454,46 +451,51 @@ public class CatalogCondition implements Condition {
         return cfg.getString("actual", "");
     }
 
+    @Override
+    public boolean requiresPostCommit() {
+        return "all_of".equals(id) || "any_of".equals(id) || "at_least_of".equals(id);
+    }
+
+    @Override
+    public void onEffectsExecuted(ConditionContext context) {
+        context.commitDeferred();
+    }
+
     @SuppressWarnings("unchecked")
     private static boolean nested(ConditionContext context, int required, boolean invert) {
         Object raw = context.getConfig().getExtraParams().get("conditions");
-        if (!(raw instanceof List<?> list)) {
-            return invert;
+        if (!(raw instanceof List<?> list) || context.getPlugin() == null) {
+            return false;
         }
+        var registry = context.getPlugin().getEffectPipeline().getConditionRegistry();
         int passed = 0;
         int requiredCount = required < 0 ? list.size() : required;
         for (Object item : list) {
-            if (!(item instanceof java.util.Map<?, ?> map)) {
-                continue;
+            if (!(item instanceof java.util.Map<?, ?> map) || !(map.get("type") instanceof String type)) {
+                return false;
             }
-            Object type = map.get("type");
-            if (type == null) {
-                continue;
+            Condition condition = registry.get(type);
+            if (condition == null) {
+                return false;
             }
             EnchantmentData.ConditionConfig cfg = new EnchantmentData.ConditionConfig();
-            cfg.setType(String.valueOf(type));
+            cfg.setType(type);
             Object value = map.get("value");
             if (value != null) {
                 cfg.setValue(String.valueOf(value));
             }
             cfg.setExtraParams((java.util.Map<String, Object>) map);
-            if (new CatalogCondition(cfg.getType()).check(new ConditionContext(
-                    context.getPlugin(), context.getTriggerContext(), cfg, context.getEnchantLevel(), context.getVariables()))) {
+            ConditionContext child = new ConditionContext(context.getPlugin(), context.getTriggerContext(),
+                    cfg, context.getEnchantLevel(), context.getVariables(), context.getEnchantId());
+            if (condition.check(child)) {
                 passed++;
+                if (!invert && condition.requiresPostCommit()) {
+                    context.defer(() -> condition.onEffectsExecuted(child));
+                }
             }
         }
         boolean result = passed >= requiredCount;
         return invert ? !result : result;
-    }
-
-    private static Block eventBlock(Event event) {
-        if (event instanceof BlockEvent blockEvent) {
-            return blockEvent.getBlock();
-        }
-        if (event instanceof PlayerInteractEvent interactEvent) {
-            return interactEvent.getClickedBlock();
-        }
-        return null;
     }
 
     private static boolean hasAdvancement(Player player, EnchantmentData.ConditionConfig cfg) {

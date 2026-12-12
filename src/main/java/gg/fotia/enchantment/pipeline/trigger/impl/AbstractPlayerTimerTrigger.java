@@ -2,6 +2,7 @@ package gg.fotia.enchantment.pipeline.trigger.impl;
 
 import gg.fotia.enchantment.pipeline.EffectPipeline;
 import gg.fotia.enchantment.pipeline.trigger.Trigger;
+import gg.fotia.enchantment.pipeline.trigger.TimerEquipment;
 import gg.fotia.enchantment.pipeline.trigger.TriggerContext;
 import org.bukkit.entity.Player;
 
@@ -27,9 +28,9 @@ abstract class AbstractPlayerTimerTrigger implements Trigger {
         this.pipeline = pipeline;
         this.active = true;
         long interval = Math.max(1L, intervalTicks());
-        this.unsubscribe = pipeline.getPlayerTimers().subscribe(interval, player -> {
+        this.unsubscribe = pipeline.getPlayerTimers().subscribe(interval, (player, equipment) -> {
             if (active) {
-                handlePlayer(player);
+                handlePlayer(player, equipment);
             }
         });
     }
@@ -37,15 +38,15 @@ abstract class AbstractPlayerTimerTrigger implements Trigger {
     /**
      * 处理单个玩家, 默认以主手物品为上下文触发全装备扫描
      */
-    protected void handlePlayer(Player player) {
+    protected void handlePlayer(Player player, TimerEquipment equipment) {
         TriggerContext ctx = TriggerContext.builder()
                 .player(player)
-                .item(player.getInventory().getItemInMainHand())
+                .item(equipment.item(TimerEquipment.HAND))
                 .value(0)
                 .altValue(0)
                 .triggerId(getId())
                 .build();
-        pipeline.execute(ctx);
+        pipeline.executeTimed(ctx, null, equipment);
     }
 
     @Override

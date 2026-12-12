@@ -1,5 +1,6 @@
 package gg.fotia.enchantment.pipeline.trigger.impl;
 
+import gg.fotia.enchantment.pipeline.trigger.TimerEquipment;
 import gg.fotia.enchantment.pipeline.trigger.TriggerContext;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -21,8 +22,8 @@ public class HoldTrigger extends AbstractPlayerTimerTrigger {
     }
 
     @Override
-    protected void handlePlayer(Player player) {
-        ItemStack hand = player.getInventory().getItemInMainHand();
+    protected void handlePlayer(Player player, TimerEquipment equipment) {
+        ItemStack hand = equipment.item(TimerEquipment.HAND);
         if (hand == null || hand.getType().isAir()) {
             return;
         }
@@ -33,6 +34,6 @@ public class HoldTrigger extends AbstractPlayerTimerTrigger {
                 .altValue(0)
                 .triggerId(getId())
                 .build();
-        pipeline().executeForItem(ctx, hand);
+        pipeline().executeTimed(ctx, hand, equipment);
     }
 }

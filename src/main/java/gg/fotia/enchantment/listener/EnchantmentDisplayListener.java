@@ -37,7 +37,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Queue;
@@ -355,7 +354,7 @@ public class EnchantmentDisplayListener implements Listener {
     }
 
     private boolean normalizeItem(Player player, ItemStack item, EnchantmentItemSanitizer.ValidityRules rules) {
-        if (item == null || item.getType().isAir()) {
+        if (rules == null || item == null || item.getType().isAir()) {
             return false;
         }
 
@@ -453,19 +452,15 @@ public class EnchantmentDisplayListener implements Listener {
     }
 
     private EnchantmentItemSanitizer.ValidityRules validityRules() {
-        EnchantmentItemSanitizer.ValidityRules rules = cachedValidityRules;
-        if (rules == null) {
-            refreshValidityRules();
-            rules = cachedValidityRules;
-        }
-        return rules;
+        return cachedValidityRules;
     }
 
     private void refreshValidityRules() {
         EnchantmentManager manager = plugin.getEnchantmentManager();
-        cachedValidityRules = manager == null
-                ? EnchantmentItemSanitizer.ValidityRules.from(List.of())
-                : EnchantmentItemSanitizer.ValidityRules.from(manager.getAllEnchantments());
+        // 首次启动没有旧快照可用时，暂缓清理缺失的附魔，直到配置修复。
+        cachedValidityRules = manager != null && manager.getConfigIssues().isEmpty()
+                ? EnchantmentItemSanitizer.ValidityRules.from(manager.getAllEnchantments())
+                : null;
     }
 
     public void refreshRules() {

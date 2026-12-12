@@ -1,6 +1,11 @@
 package gg.fotia.enchantment.pipeline.trigger;
 
+import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.event.block.BlockEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.player.PlayerHarvestBlockEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.inventory.ItemStack;
@@ -45,6 +50,19 @@ public class TriggerContext {
 
     public Event getEvent() {
         return event;
+    }
+
+    public Block getEventBlock() {
+        if (event instanceof BlockEvent blockEvent) {
+            return blockEvent.getBlock();
+        }
+        if (event instanceof PlayerHarvestBlockEvent harvest) {
+            return harvest.getHarvestedBlock();
+        }
+        if (event instanceof ProjectileHitEvent hit) {
+            return hit.getHitBlock();
+        }
+        return event instanceof PlayerInteractEvent interact ? interact.getClickedBlock() : null;
     }
 
     public ItemStack getItem() {

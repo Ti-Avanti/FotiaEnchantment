@@ -13,10 +13,12 @@ import gg.fotia.enchantment.pipeline.condition.impl.*;
 import gg.fotia.enchantment.pipeline.effect.Effect;
 import gg.fotia.enchantment.pipeline.effect.EffectContext;
 import gg.fotia.enchantment.pipeline.effect.EffectRegistry;
+import gg.fotia.enchantment.pipeline.effect.SpeedBoosts;
 import gg.fotia.enchantment.pipeline.effect.impl.*;
 import gg.fotia.enchantment.pipeline.trigger.TriggerContext;
 import gg.fotia.enchantment.pipeline.trigger.TriggerRegistry;
 import gg.fotia.enchantment.pipeline.trigger.PlayerTimerDispatcher;
+import gg.fotia.enchantment.pipeline.trigger.TimerEquipment;
 import gg.fotia.enchantment.pipeline.trigger.impl.*;
 import gg.fotia.enchantment.util.SchedulerUtils;
 import org.bukkit.Material;
@@ -62,6 +64,7 @@ public class EffectPipeline {
     private volatile Map<String, List<TriggerBinding>> triggerIndex = Collections.emptyMap();
     private volatile boolean running;
     private final PlayerTimerDispatcher playerTimers;
+    private final SpeedBoosts speedBoosts;
 
     public EffectPipeline(FotiaEnchantment plugin) {
         this.plugin = plugin;
@@ -71,6 +74,7 @@ public class EffectPipeline {
         this.cooldownManager = new CooldownManager();
         this.conditionStateListener = new ConditionStateListener(plugin, cooldownManager);
         this.playerTimers = new PlayerTimerDispatcher(plugin);
+        this.speedBoosts = new SpeedBoosts(plugin);
         this.maxEffectsPerTick = Math.max(1, plugin.getConfigManager().getMainConfig()
                 .getInt("performance.max-effects-per-tick", 50));
     }
@@ -79,7 +83,7 @@ public class EffectPipeline {
      * 初始化管道：注册所有内置组件，激活触发器
      */
     public void init() {
-        registerBuiltinTriggers();
+        registerBuiltinTriggers(triggerRegistry);
         registerBuiltinConditions();
         registerBuiltinEffects();
         triggerIndex = buildTriggerIndex(getRegisteredEnchantments().values());
@@ -96,6 +100,7 @@ public class EffectPipeline {
     public void shutdown() {
         running = false;
         triggerRegistry.deactivateAll();
+        speedBoosts.clearAll();
         playerTimers.shutdown();
         conditionStateListener.shutdown();
         stopMaintenanceTasks();
@@ -108,6 +113,7 @@ public class EffectPipeline {
     public void reload() {
         running = false;
         triggerRegistry.deactivateAll();
+        speedBoosts.clearAll();
         maxEffectsPerTick = Math.max(1, plugin.getConfigManager().getMainConfig()
                 .getInt("performance.max-effects-per-tick", 50));
         resetTickCounter();
@@ -127,7 +133,7 @@ public class EffectPipeline {
      * @param context 触发上下文
      */
     public void execute(TriggerContext context) {
-        executeInternal(context, null);
+        executeInternal(context, null, null);
     }
 
     /**
@@ -138,10 +144,14 @@ public class EffectPipeline {
         if (item == null || item.getType().isAir()) {
             return;
         }
-        executeInternal(context, item);
+        executeInternal(context, item, null);
     }
 
-    private void executeInternal(TriggerContext context, ItemStack onlyItem) {
+    public void executeTimed(TriggerContext context, ItemStack onlyItem, TimerEquipment equipment) {
+        executeInternal(context, onlyItem, equipment);
+    }
+
+    private void executeInternal(TriggerContext context, ItemStack onlyItem, TimerEquipment equipment) {
         if (!running || context == null) {
             return;
         }
@@ -163,9 +173,8 @@ public class EffectPipeline {
         stack.add(executionKey);
         try {
             // 先做廉价的附魔收集, 无附魔的事件不再支付 WorldGuard 区域查询成本
-            List<ActiveEnchantment> activeEnchantments = onlyItem != null
-                    ? getActiveEnchantments(onlyItem, triggerId)
-                    : getActiveEnchantments(player, triggerId);
+            List<ActiveEnchantment> activeEnchantments = getActiveEnchantments(
+                    player, onlyItem, triggerId, equipment);
             if (activeEnchantments.isEmpty()) {
                 return;
             }
@@ -210,12 +219,10 @@ public class EffectPipeline {
                 List<ConditionCommit> postCommits = null;
                 if (effectBlock.getConditions() != null) {
                     for (EnchantmentData.ConditionConfig condConfig : effectBlock.getConditions()) {
-                        if (condConfig == null) {
-                            continue;
-                        }
-                        Condition condition = conditionRegistry.get(condConfig.getType());
+                        Condition condition = condConfig == null ? null : conditionRegistry.get(condConfig.getType());
                         if (condition == null) {
-                            continue;
+                            allConditionsMet = false;
+                            break;
                         }
                         ConditionContext condContext = new ConditionContext(
                                 plugin, context, condConfig, level, variables, active.getData().getId()
@@ -288,6 +295,9 @@ public class EffectPipeline {
                     }
                 } finally {
                     effectBudget.release(reservationTick, actionCount - attemptedActions);
+                    if (equipment != null && attemptedActions > 0) {
+                        equipment.invalidate();
+                    }
                 }
 
                 if (!actionExecuted) {
@@ -366,46 +376,32 @@ public class EffectPipeline {
         return false;
     }
 
-    /**
-     * 单物品版本: 只收集指定物品上匹配该触发器的活跃附魔
-     */
-    private List<ActiveEnchantment> getActiveEnchantments(ItemStack item, String triggerId) {
-        List<TriggerBinding> bindings = triggerIndex.get(normalizeTriggerId(triggerId));
+    private List<ActiveEnchantment> getActiveEnchantments(Player player, ItemStack onlyItem, String triggerId,
+                                                          TimerEquipment equipment) {
+        List<TriggerBinding> bindings = triggerIndex.get(triggerId);
         if (bindings == null || bindings.isEmpty()) {
             return Collections.emptyList();
         }
-        PDCManager pdcManager = getPdcManager();
-        if (pdcManager == null) {
+        PDCManager pdc = getPdcManager();
+        if (pdc == null) {
             return Collections.emptyList();
         }
-        List<ActiveEnchantment> result = new ArrayList<>();
-        collectActiveEnchantments(item, bindings, pdcManager, result);
-        return result;
-    }
-
-    private List<ActiveEnchantment> getActiveEnchantments(Player player, String triggerId) {
-        List<TriggerBinding> bindings = triggerIndex.get(normalizeTriggerId(triggerId));
-        if (bindings == null || bindings.isEmpty()) {
-            return Collections.emptyList();
-        }
-        PDCManager pdcManager = getPdcManager();
-        if (pdcManager == null) {
-            return Collections.emptyList();
-        }
-
-        PlayerInventory inv = player.getInventory();
-        ItemStack[] itemsToCheck = {
-                inv.getItemInMainHand(),
-                inv.getItemInOffHand(),
-                inv.getHelmet(),
-                inv.getChestplate(),
-                inv.getLeggings(),
-                inv.getBoots()
-        };
 
         List<ActiveEnchantment> result = new ArrayList<>();
-        for (ItemStack item : itemsToCheck) {
-            collectActiveEnchantments(item, bindings, pdcManager, result);
+        if (onlyItem != null) {
+            collectActiveEnchantments(onlyItem, bindings, pdc, result, equipment);
+        } else if (equipment != null) {
+            for (int slot = 0; slot < TimerEquipment.SLOTS; slot++) {
+                collectActiveEnchantments(equipment.item(slot), bindings, pdc, result, equipment);
+            }
+        } else {
+            PlayerInventory inv = player.getInventory();
+            collectActiveEnchantments(inv.getItemInMainHand(), bindings, pdc, result, null);
+            collectActiveEnchantments(inv.getItemInOffHand(), bindings, pdc, result, null);
+            collectActiveEnchantments(inv.getHelmet(), bindings, pdc, result, null);
+            collectActiveEnchantments(inv.getChestplate(), bindings, pdc, result, null);
+            collectActiveEnchantments(inv.getLeggings(), bindings, pdc, result, null);
+            collectActiveEnchantments(inv.getBoots(), bindings, pdc, result, null);
         }
         return result;
     }
@@ -417,11 +413,12 @@ public class EffectPipeline {
     private void collectActiveEnchantments(ItemStack item,
                                            List<TriggerBinding> bindings,
                                            PDCManager pdcManager,
-                                           List<ActiveEnchantment> out) {
-        if (!isRuntimeEffectSource(item) || !item.hasItemMeta()) {
+                                           List<ActiveEnchantment> out, TimerEquipment equipment) {
+        if (!isRuntimeEffectSource(item)) {
             return;
         }
-        Map<String, Integer> enchants = pdcManager.getEnchantments(item.getItemMeta());
+        Map<String, Integer> enchants = equipment != null
+                ? equipment.enchantments(item, pdcManager) : pdcManager.getEnchantments(item);
         if (enchants.isEmpty()) {
             return;
         }
@@ -486,6 +483,10 @@ public class EffectPipeline {
                 triggerRegistry.activateOnly(this, triggerIndex.keySet());
             }
         });
+    }
+
+    public SpeedBoosts getSpeedBoosts() {
+        return speedBoosts;
     }
 
     public PlayerTimerDispatcher getPlayerTimers() {
@@ -563,7 +564,7 @@ public class EffectPipeline {
 
     // ==================== 内置组件注册（待实现） ====================
 
-    private void registerBuiltinTriggers() {
+    public static void registerBuiltinTriggers(TriggerRegistry triggerRegistry) {
         // 近战
         triggerRegistry.register("MELEE_ATTACK", MeleeAttackTrigger::new);
         triggerRegistry.register("MELEE_ATTACK_CRITICAL", MeleeAttackCriticalTrigger::new);
@@ -729,8 +730,9 @@ public class EffectPipeline {
         triggerRegistry.register("CHANGE_BIOME", ChangeBiomeTrigger::new);
         triggerRegistry.register("CHANGE_WORLD", ChangeWorldTrigger::new);
         triggerRegistry.register("LIGHTNING_STRIKE_NEAR", LightningStrikeNearTrigger::new);
-        triggerRegistry.register("ENTER_REGION", EnterRegionTrigger::new);
-        triggerRegistry.register("EXIT_REGION", ExitRegionTrigger::new);
+        RegionTransitions regions = new RegionTransitions();
+        triggerRegistry.register("ENTER_REGION", () -> regions.trigger("ENTER_REGION"));
+        triggerRegistry.register("EXIT_REGION", () -> regions.trigger("EXIT_REGION"));
         triggerRegistry.register("WIN_RAID", WinRaidTrigger::new);
 
         // 社交

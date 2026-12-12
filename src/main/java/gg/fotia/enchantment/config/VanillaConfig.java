@@ -34,6 +34,12 @@ public class VanillaConfig {
     private volatile Map<String, VanillaOverride> overrides = Map.of();
     /** 是否有任一原版附魔配置了附魔台权重 (加载时预计算) */
     private volatile boolean anyEnchantingWeightConfigured;
+    private final List<EnchantmentConfig.ConfigIssue> configIssues = new ArrayList<>();
+
+    public List<EnchantmentConfig.ConfigIssue> getConfigIssues() {
+        return List.copyOf(configIssues);
+    }
+
     private static final Map<String, VanillaText> DEFAULT_TEXTS = createDefaultTexts();
     private static final String GENERIC_VANILLA_DESCRIPTION = "原版附魔，具体效果遵循服务器当前 Minecraft 版本。";
 
@@ -50,17 +56,15 @@ public class VanillaConfig {
 
     /** 注册表数据由游戏线程预先捕获，后台只进行文件读写和 YAML 解析。 */
     public void loadAll(Map<String, String> defaultFiles) {
+        configIssues.clear();
         Map<String, VanillaOverride> loaded = new HashMap<>();
         File vanillaDir = new File(plugin.getDataFolder(), "vanilla");
         ensureVanillaDirectory(vanillaDir);
         ensureAllVanillaFiles(vanillaDir, defaultFiles);
-        if (!vanillaDir.exists() || !vanillaDir.isDirectory()) {
-            publishOverrides(loaded);
-            return;
-        }
-
         File[] files = vanillaDir.listFiles((dir, name) -> name.endsWith(".yml"));
         if (files == null) {
+            configIssues.add(new EnchantmentConfig.ConfigIssue("", vanillaDir.getAbsolutePath(), "vanilla",
+                    "原版附魔目录不可读取"));
             publishOverrides(loaded);
             return;
         }
@@ -147,7 +151,15 @@ public class VanillaConfig {
      */
     private void loadFile(File file, Map<String, VanillaOverride> target) {
         String enchantName = file.getName().replace(".yml", "").toLowerCase(Locale.ROOT);
-        YamlConfiguration config = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration config;
+        try {
+            config = EnchantmentConfig.loadYaml(file);
+        } catch (IOException | org.bukkit.configuration.InvalidConfigurationException ex) {
+            EnchantmentConfig.ConfigIssue issue = EnchantmentConfig.yamlLoadIssue(file, ex);
+            configIssues.add(issue);
+            plugin.getLogger().warning(EnchantmentConfig.formatConfigIssue(issue));
+            return;
+        }
 
         VanillaOverride override = new VanillaOverride(enchantName);
         override.setDisabled(config.getBoolean("disabled", false));
