@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -163,6 +164,38 @@ class EnchantmentConfigValidationTest {
     }
 
     @Test
+    void bothGuidesUseValidYamlAndRunnableEventActionPairs() throws Exception {
+        Pattern examples = Pattern.compile("(?m)^\\| `(\\w+)` \\| `(\\w+)` \\| .*?`(\\{type: .+})` \\|$");
+        Pattern fences = Pattern.compile("(?s)```yaml\\s*\\n(.+?)```");
+        for (String name : List.of("VIBEDOC.md", "VIBEDOC.en.md")) {
+            String guide = Files.readString(Path.of(name), StandardCharsets.UTF_8);
+            var code = fences.matcher(guide);
+            while (code.find()) {
+                YamlConfiguration yaml = new YamlConfiguration();
+                yaml.loadFromString(code.group(1));
+                if (yaml.contains("effects")) {
+                    if (!yaml.contains("applicable-items")) yaml.set("applicable-items", List.of("ALL"));
+                    var issues = EnchantmentConfig.validateForLoad(yaml, new File(name));
+                    assertTrue(issues.isEmpty(), () -> name + ": " + code.group(1) + issues);
+                }
+            }
+            var rows = examples.matcher(guide);
+            int count = 0;
+            while (rows.find()) {
+                String id = rows.group(1);
+                if (!PipelineIds.action(id)) continue;
+                YamlConfiguration yaml = new YamlConfiguration();
+                yaml.loadFromString("applicable-items: [ALL]\neffects:\n  - trigger: " + rows.group(2)
+                        + "\n    actions:\n      - " + rows.group(3));
+                var issues = EnchantmentConfig.validateForLoad(yaml, new File(name));
+                assertTrue(issues.isEmpty(), () -> name + ": " + id + issues);
+                count++;
+            }
+            assertEquals(292, count, name);
+        }
+    }
+
+    @Test
     void rejectsUnknownIdsIncludingNestedConditions() {
         YamlConfiguration yaml = new YamlConfiguration();
         yaml.set("applicable-items", List.of("BOOTS"));
@@ -173,6 +206,38 @@ class EnchantmentConfigValidationTest {
         var issues = EnchantmentConfig.validateForLoad(yaml, tempDir.resolve("invalid.yml").toFile());
         assertEquals(List.of("effects[0].trigger", "effects[0].conditions[0].conditions[0].type",
                 "effects[0].actions[0].type"), issues.stream().map(EnchantmentConfig.ConfigIssue::path).toList());
+    }
+
+    @Test
+    void validatesEventCompatibilityFiltersAndActionConditionsAtTheirOwnPaths() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("applicable-items", List.of("PICKAXE"));
+        yaml.set("effects", List.of(Map.of("trigger", "MINE_BLOCK", "actions", List.of(
+                Map.of("type", "XP_MULTIPLY", "value", 2),
+                Map.of("type", "AREA_BREAK", "allowed-blocks", List.of("STONE", "BAD_STONE_ID"),
+                        "conditions", List.of(Map.of("type", "time", "value", "25000-30000"))),
+                Map.of("type", "NEARBY_ENEMY_SLOW", "target-filter", Map.of("max-target", 1)),
+                Map.of("type", "SOUND", "sound", "block.note_block.harp", "pitch", "{bad} * 2")))));
+        var issues = EnchantmentConfig.validateForLoad(yaml, tempDir.resolve("invalid.yml").toFile());
+        var paths = issues.stream().map(EnchantmentConfig.ConfigIssue::path).toList();
+        assertTrue(paths.containsAll(List.of("effects[0].actions[0].type", "effects[0].actions[1].allowed-blocks",
+                "effects[0].actions[1].conditions[0].value", "effects[0].actions[2].target-filter.max-target",
+                "effects[0].actions[3].pitch")), paths.toString());
+    }
+
+    @Test
+    void rejectsMissingEventObjectsAndInvalidSmeltRecipes() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("applicable-items", List.of("PICKAXE"));
+        yaml.set("effects", List.of(Map.of("trigger", "GAIN_XP",
+                        "conditions", List.of(Map.of("type", "event_block_is", "blocks", List.of("STONE"))),
+                        "actions", List.of(Map.of("type", "ADD_POTION_TARGET", "potion", "slowness"))),
+                Map.of("trigger", "MINE_BLOCK", "actions", List.of(
+                        Map.of("type", "DROP_AUTO_SMELT", "recipes", Map.of("RAW_IRON", "BAD_INGOT_ID"))))));
+        var issues = EnchantmentConfig.validateForLoad(yaml, tempDir.resolve("invalid.yml").toFile());
+        var paths = issues.stream().map(EnchantmentConfig.ConfigIssue::path).toList();
+        assertEquals(List.of("effects[0].conditions[0].type", "effects[0].actions[0].type",
+                "effects[1].actions[0].recipes.RAW_IRON"), paths);
     }
 
     @Test

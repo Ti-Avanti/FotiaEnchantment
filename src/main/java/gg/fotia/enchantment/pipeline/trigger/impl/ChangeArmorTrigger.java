@@ -10,6 +10,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.inventory.ItemStack;
 
 /**
  * 装备护甲变更触发器 - 玩家更换护甲槽位物品时触发
@@ -43,14 +44,25 @@ public class ChangeArmorTrigger implements Trigger, Listener {
         if (player == null) {
             return;
         }
-        TriggerContext context = TriggerContext.builder()
-                .player(player)
+        ItemStack old = event.getOldItem();
+        ItemStack current = event.getNewItem();
+        pipeline.execute(context(event, current, "ANY"));
+        if (old != null && !old.isEmpty()) {
+            pipeline.executeForItem(context(event, old, "UNEQUIP"), old);
+        }
+        if (current != null && !current.isEmpty()) {
+            pipeline.executeForItem(context(event, current, "EQUIP"), current);
+        }
+    }
+
+    private TriggerContext context(PlayerArmorChangeEvent event, ItemStack item, String variant) {
+        return TriggerContext.builder()
+                .player(event.getPlayer())
                 .event(event)
-                .item(event.getNewItem())
+                .item(item)
                 .value(1)
-                .altValue(0)
+                .variant(variant)
                 .triggerId(getId())
                 .build();
-        pipeline.execute(context);
     }
 }

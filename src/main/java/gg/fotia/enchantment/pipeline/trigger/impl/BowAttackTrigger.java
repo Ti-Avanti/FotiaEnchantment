@@ -40,33 +40,24 @@ public class BowAttackTrigger implements Trigger, Listener {
         HandlerList.unregisterAll(this);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBowAttack(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof AbstractArrow arrow)) return;
         if (!(arrow.getShooter() instanceof Player player)) return;
         if (!(event.getEntity() instanceof LivingEntity target)) return;
-
-        // 检查射击武器是否为弓
-        ItemStack mainHand = player.getInventory().getItemInMainHand();
-        ItemStack offHand = player.getInventory().getItemInOffHand();
-        boolean hasBow = mainHand.getType() == Material.BOW || offHand.getType() == Material.BOW;
-        if (!hasBow) return;
-
-        double damage = event.getFinalDamage();
-        // 使用箭的存活tick数估算飞行距离
-        double flyDistance = LocationDistance.safeDistance(arrow.getLocation(), player.getLocation());
-
-        ItemStack bowItem = mainHand.getType() == Material.BOW ? mainHand : offHand;
+        if (!org.bukkit.Bukkit.isOwnedByCurrentRegion(player)) return;
+        ItemStack weapon = arrow.getWeapon();
+        if (weapon == null || weapon.getType() != Material.BOW) return;
 
         TriggerContext context = TriggerContext.builder()
                 .player(player)
                 .target(target)
                 .event(event)
-                .item(bowItem)
-                .value(damage)
-                .altValue(flyDistance)
+                .item(weapon)
+                .value(event.getFinalDamage())
+                .altValue(LocationDistance.safeDistance(arrow.getLocation(), player.getLocation()))
                 .triggerId(getId())
                 .build();
-        pipeline.execute(context);
+        pipeline.executeForWeapon(context, weapon);
     }
 }

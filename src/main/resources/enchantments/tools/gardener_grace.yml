@@ -37,12 +37,9 @@ effects:
       - type: chance
         value: "{level} * 12"
     actions:
-      - type: BONUS_DROP
-        value: "{level}"
-        excluded-blocks:
-          - ANCIENT_DEBRIS
-        excluded-block-groups:
-          - SHULKER_BOX
+      # 在施肥事件提交前对本次生长状态追加生长阶段，不凭空生成收获物。
+      - type: BLOCK_AGE_CROP
+        stages: "{level}"
       - type: PARTICLE
         particle: "HAPPY_VILLAGER"
         count: 10

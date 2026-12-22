@@ -28,7 +28,7 @@ explosive_arrow:
 homing_arrow:
   name: "Homing Arrow"
   description:
-    - "Arrows automatically track the nearest enemy"
+    - "Arrows may track a visible monster or opposing player ahead."
 
 frost_shield:
   name: "Frost Shield"
@@ -38,7 +38,7 @@ frost_shield:
 thorn_nova:
   name: "Thorn Nova"
   description:
-    - "Reflect damage to nearby enemies when hit"
+    - "When at least two other players are nearby, a hit may trigger an explosion and retaliation."
 
 vitality_spring:
   name: "Vitality Spring"
@@ -180,7 +180,7 @@ flare_shot:
 frost_arrow:
   name: "Frost Arrow"
   description:
-    - "Projectile hits have a chance to slow the target."
+    - "Arrows may slow the target and deal extra damage on hit."
 
 storm_bolt:
   name: "Storm Bolt"
@@ -395,7 +395,7 @@ timber_surge:
 crop_blessing:
   name: "Crop Blessing"
   description:
-    - "Harvesting crops has a chance to grant extra drops."
+    - "Right-click harvesting, such as picking berries, may yield extra drops."
 
 stone_eater:
   name: "Stone Eater"
@@ -455,7 +455,7 @@ silk_heat:
 gardener_grace:
   name: "Gardener Grace"
   description:
-    - "Using bone meal has a chance to improve the harvest."
+    - "Bone meal has a chance to advance crop growth further."
 
 excavator_rhythm:
   name: "Excavator Rhythm"

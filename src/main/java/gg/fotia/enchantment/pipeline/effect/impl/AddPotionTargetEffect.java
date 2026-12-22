@@ -1,6 +1,7 @@
 package gg.fotia.enchantment.pipeline.effect.impl;
 
 import gg.fotia.enchantment.pipeline.effect.Effect;
+import gg.fotia.enchantment.pipeline.effect.TargetSelector;
 import gg.fotia.enchantment.pipeline.effect.EffectContext;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.potion.PotionEffect;
@@ -26,7 +27,7 @@ public class AddPotionTargetEffect implements Effect {
     @Override
     public void execute(EffectContext context) {
         LivingEntity target = context.getTriggerContext().getTarget();
-        if (target == null || target.isDead()) return;
+        if (!TargetSelector.direct(context, target)) return;
 
         String potionName = context.getExtraParam("potion");
         if (potionName == null || potionName.isEmpty()) return;

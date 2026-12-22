@@ -22,6 +22,9 @@ commands:
     usage: /fe <subcommand>
     aliases: [fotia, fotiaenchant]
 permissions:
+  fotia.enchantment.debug:
+    description: 查看自己的附魔触发详情
+    default: op
   fotia.enchantment.use:
     description: 使用基础命令
     default: true

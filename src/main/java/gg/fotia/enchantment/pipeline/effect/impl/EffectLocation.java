@@ -1,6 +1,7 @@
 package gg.fotia.enchantment.pipeline.effect.impl;
 
 import gg.fotia.enchantment.pipeline.effect.EffectContext;
+import gg.fotia.enchantment.pipeline.effect.ProjectileHoming;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
@@ -12,6 +13,10 @@ final class EffectLocation {
     static Location resolve(EffectContext context, double entityOffset) {
         var trigger = context.getTriggerContext();
         String at = context.getExtraParam("at", "TARGET").trim();
+        if ("PROJECTILE".equalsIgnoreCase(at)) {
+            var projectile = ProjectileHoming.projectile(trigger.getEvent());
+            return projectile == null ? null : projectile.getLocation();
+        }
         if ("BLOCK".equalsIgnoreCase(at)) {
             Block block = trigger.getEventBlock();
             return block == null ? null : block.getLocation().add(0.5, 0.5, 0.5);

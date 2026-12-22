@@ -2,7 +2,7 @@
 # 荆棘新星 (Thorn Nova)
 # EN: Thorn Nova (荆棘新星)
 # 受到攻击时有概率对周围敌人造成范围伤害
-# 周围有多个敌人时触发概率更高
+# 周围有至少两名其他玩家时才可能触发
 # ============================================
 
 # 附魔ID（唯一标识，不可重复）
@@ -62,16 +62,16 @@ effects:
       # EN: Chance-based trigger
       - type: chance
         value: "{level} * 15"
-      # 附近有玩家/敌人时触发（范围5格内至少有2个实体）
+      # 范围 5 格内至少有两名其他玩家时触发
       - type: players_nearby
         radius: 5
-        min-count: 2
+        min: 2
     actions:
       # 小范围爆炸造成伤害（低威力，不破坏方块）
       - type: EXPLODE
         power: "{level} * 0.5"
         break-blocks: false
-      # 对周围造成真实伤害
+      # 对攻击者追加真实伤害
       - type: TRUE_DAMAGE
         value: "{level} * 1.0"
       # 荆棘粒子特效（绿色粒子扩散）

@@ -75,7 +75,7 @@ public class AssistTrigger implements Trigger, Listener {
                 .merge(attacker.getUniqueId(), event.getFinalDamage(), Double::sum);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDeath(EntityDeathEvent event) {
         LivingEntity entity = event.getEntity();
         Map<UUID, Double> contributors = damageMap.remove(entity.getUniqueId());

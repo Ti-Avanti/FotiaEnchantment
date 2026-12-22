@@ -10,6 +10,11 @@ public interface Effect {
      */
     String getId();
 
+    /** 范围任务处理的邻格可继续产生掉落，但不得启动新的方块任务。 */
+    default boolean isBlockOperation() {
+        return false;
+    }
+
     /**
      * 执行效果动作
      */

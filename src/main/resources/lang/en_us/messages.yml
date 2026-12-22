@@ -29,7 +29,7 @@ item-not-found: "{prefix}<!i><red>Item <gold>{item_id}</gold> not found"
 rarity-not-found: "{prefix}<!i><red>Unknown rarity <gold>{rarity}</gold>"
 
 # Command messages
-command-help: "{prefix}<!i><gold>Commands: <yellow>/fe list [category] [page]</yellow><gray>, <yellow>/fe info <enchant_id></yellow><gray>, <yellow>/fe gui [guide|admin]</yellow><gray>, <yellow>/fe reload</yellow>"
+command-help: "{prefix}<!i><gold>Commands: <yellow>/fe list [category] [page]</yellow><gray>, <yellow>/fe info <enchant_id></yellow><gray>, <yellow>/fe gui [guide|admin] [search]</yellow><gray>, <yellow>/fe debug</yellow><gray>, <yellow>/fe reload</yellow>"
 give-success: "{prefix}<!i><green>Gave <gold>{player}</gold> enchanted book: <gold>{enchant_name} {level}</gold>"
 admin-gui-give-book-success: "{prefix}<!i><green>Received enchanted book: <gold>{enchant_name} {level}</gold>"
 give-item-success: "{prefix}<!i><green>Gave <gold>{player}</gold> item: <gold>{item_name}</gold> x{amount}"
@@ -77,3 +77,17 @@ reload-in-progress: "{prefix}<!i><yellow>A configuration update is already in pr
 reload-failed: "{prefix}<!i><red>Configuration update failed. Check the console."
 
 dependency-incompatible: "<!i><red>FotiaEnchantment cannot enable: Minecraft {minecraft} requires PacketEvents {required} or newer; installed: {installed}. Update PacketEvents and restart the server.</red>"
+
+# 附魔调试与图鉴搜索
+debug-usage: "{prefix}<!i><yellow>Usage /fe debug [on [id]|off]"
+debug-on: "{prefix}<!i><yellow>Enchantment tracing enabled · {enchant_id}"
+debug-off: "{prefix}<!i><yellow>Enchantment tracing disabled"
+debug-success: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <green>Executed {detail}"
+debug-condition: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>Condition failed · {detail}"
+debug-cooldown: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>Cooldown remaining · {detail} ticks"
+debug-skipped: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>No applicable target or effect · {detail}"
+debug-budget: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>Per-tick action limit reached"
+debug-protected: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>Enchantments are blocked here"
+debug-error: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>Execution error · {detail}"
+guide-search-prompt: "{prefix}<!i><yellow>Enter a name or ID in chat within 30 seconds, or type cancel to return. This input stays private."
+guide-search-timeout: "{prefix}<!i><yellow>Search timed out. Chat is back to normal."

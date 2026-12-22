@@ -5,6 +5,7 @@ import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.protection.ApplicableRegionSet;
 import com.sk89q.worldguard.protection.flags.StateFlag;
+import com.sk89q.worldguard.protection.flags.Flags;
 import com.sk89q.worldguard.protection.flags.registry.FlagConflictException;
 import com.sk89q.worldguard.protection.flags.registry.FlagRegistry;
 import com.sk89q.worldguard.protection.regions.RegionQuery;
@@ -104,6 +105,26 @@ public class WorldGuardHook {
         } catch (Exception e) {
             logger.log(Level.WARNING, "检查 WorldGuard 区域 Flag 时出错", e);
             return true;
+        }
+    }
+
+    /** 每个实际操作位置都查询自定义禁用标记和对应的建造权限。 */
+    public boolean canModify(Player player, Location location, boolean breaking) {
+        if (!available) return true;
+        try {
+            var local = WorldGuardPlugin.inst().wrapPlayer(player);
+            var target = BukkitAdapter.adapt(location);
+            var guard = WorldGuard.getInstance().getPlatform();
+            RegionQuery query = guard.getRegionContainer().createQuery();
+            if (ENCHANT_DENY_FLAG != null
+                    && query.getApplicableRegions(target).queryState(local, ENCHANT_DENY_FLAG) == StateFlag.State.DENY) {
+                return false;
+            }
+            return guard.getSessionManager().hasBypass(local, BukkitAdapter.adapt(location.getWorld()))
+                    || query.testBuild(target, local, breaking ? Flags.BLOCK_BREAK : Flags.BLOCK_PLACE);
+        } catch (RuntimeException ex) {
+            logger.log(Level.WARNING, "检查范围操作权限时出错", ex);
+            return false;
         }
     }
 

@@ -38,7 +38,7 @@ public class TridentAttackTrigger implements Trigger, Listener {
         HandlerList.unregisterAll(this);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onTridentAttack(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Trident trident)) return;
         if (!(trident.getShooter() instanceof Player player)) return;

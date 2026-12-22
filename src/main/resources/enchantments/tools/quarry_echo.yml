@@ -45,8 +45,8 @@ effects:
     conditions:
       - type: chance
         value: "{level} * 8"
-      - type: standing_on_block
-        value: "STONE"
+      - type: event_block_is
+        blocks: [STONE]
     actions:
       - type: BONUS_DROP
         value: "{level}"

@@ -5,13 +5,11 @@ import gg.fotia.enchantment.core.EnchantmentData;
 import gg.fotia.enchantment.core.EnchantmentManager;
 import gg.fotia.enchantment.core.PDCManager;
 import gg.fotia.enchantment.integration.WorldGuardHook;
-import gg.fotia.enchantment.pipeline.condition.Condition;
-import gg.fotia.enchantment.pipeline.condition.ConditionContext;
 import gg.fotia.enchantment.pipeline.condition.ConditionRegistry;
 import gg.fotia.enchantment.pipeline.condition.ConditionStateListener;
 import gg.fotia.enchantment.pipeline.condition.impl.*;
-import gg.fotia.enchantment.pipeline.effect.Effect;
-import gg.fotia.enchantment.pipeline.effect.EffectContext;
+import gg.fotia.enchantment.pipeline.effect.DropActions;
+import gg.fotia.enchantment.pipeline.effect.TimedEffects;
 import gg.fotia.enchantment.pipeline.effect.EffectRegistry;
 import gg.fotia.enchantment.pipeline.effect.SpeedBoosts;
 import gg.fotia.enchantment.pipeline.effect.impl.*;
@@ -29,7 +27,6 @@ import org.bukkit.inventory.PlayerInventory;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,11 +60,40 @@ public class EffectPipeline {
     private final ThreadLocal<List<ExecutionKey>> executionStack = ThreadLocal.withInitial(ArrayList::new);
     private volatile Map<String, List<TriggerBinding>> triggerIndex = Collections.emptyMap();
     private volatile boolean running;
+    private volatile long generation;
+    private final PipelineDebug debug;
+    private final DropActions drops;
+    private final TimedEffects timed;
+    private final EffectRunner runner = new EffectRunner(this, effectBudget);
+
+    public TimedEffects getTimedEffects() {
+        return timed;
+    }
+
+    public DropActions getDrops() {
+        return drops;
+    }
+
+    public PipelineDebug getDebug() {
+        return debug;
+    }
+
+    public long generation() {
+        return generation;
+    }
+
+    public boolean isActive(long expectedGeneration) {
+        return running && expectedGeneration == generation;
+    }
+
     private final PlayerTimerDispatcher playerTimers;
     private final SpeedBoosts speedBoosts;
 
     public EffectPipeline(FotiaEnchantment plugin) {
         this.plugin = plugin;
+        this.debug = new PipelineDebug(plugin);
+        this.drops = new DropActions(plugin);
+        this.timed = new TimedEffects(plugin);
         this.triggerRegistry = new TriggerRegistry();
         this.conditionRegistry = new ConditionRegistry();
         this.effectRegistry = new EffectRegistry();
@@ -88,6 +114,7 @@ public class EffectPipeline {
         registerBuiltinEffects();
         triggerIndex = buildTriggerIndex(getRegisteredEnchantments().values());
         conditionStateListener.register();
+        drops.register();
         startMaintenanceTasks();
         running = true;
         triggerRegistry.activateOnly(this, triggerIndex.keySet());
@@ -99,12 +126,16 @@ public class EffectPipeline {
      */
     public void shutdown() {
         running = false;
+        generation++;
         triggerRegistry.deactivateAll();
         speedBoosts.clearAll();
+        timed.clearAll();
         playerTimers.shutdown();
         conditionStateListener.shutdown();
+        drops.shutdown();
         stopMaintenanceTasks();
         cooldownManager.clearAll();
+        debug.clearAll();
     }
 
     /**
@@ -112,8 +143,11 @@ public class EffectPipeline {
      */
     public void reload() {
         running = false;
+        drops.clear();
+        generation++;
         triggerRegistry.deactivateAll();
         speedBoosts.clearAll();
+        timed.clearAll();
         maxEffectsPerTick = Math.max(1, plugin.getConfigManager().getMainConfig()
                 .getInt("performance.max-effects-per-tick", 50));
         resetTickCounter();
@@ -125,6 +159,7 @@ public class EffectPipeline {
 
     public void pause() {
         running = false;
+        generation++;
     }
 
     /**
@@ -147,6 +182,11 @@ public class EffectPipeline {
         executeInternal(context, item, null);
     }
 
+    /** 使用发射时的武器快照，并保留非武器装备上的全局远程效果。 */
+    public void executeForWeapon(TriggerContext context, ItemStack weapon) {
+        executeInternal(context, weapon, null);
+    }
+
     public void executeTimed(TriggerContext context, ItemStack onlyItem, TimerEquipment equipment) {
         executeInternal(context, onlyItem, equipment);
     }
@@ -161,7 +201,7 @@ public class EffectPipeline {
         }
 
         String triggerId = normalizeTriggerId(context.getTriggerId());
-        if (triggerId.isEmpty()) {
+        if (triggerId.isEmpty() || (triggerId.startsWith("MELEE_ATTACK") && timed.isSecondaryDamage())) {
             return;
         }
 
@@ -184,142 +224,16 @@ public class EffectPipeline {
                     : null;
             if (worldGuardHook != null
                     && !worldGuardHook.isEnchantAllowed(player, player.getLocation())) {
+                for (ActiveEnchantment active : activeEnchantments) {
+                    debug.report(player, triggerId, active.getData().getId(), "protected", "");
+                }
                 return;
             }
 
-            for (int idx = 0; idx < activeEnchantments.size(); idx++) {
-                // 性能限制检查
-                if (!running || effectsThisTick() >= maxEffectsPerTick) {
-                    break;
-                }
-
-                ActiveEnchantment active = activeEnchantments.get(idx);
-                EnchantmentData.EffectBlock effectBlock = active.getEffectBlock();
-                if (effectBlock == null) {
-                    continue;
-                }
-                int level = active.getLevel();
-
-                // 构建变量 Map
-                Map<String, Double> variables = new HashMap<>();
-                variables.put("level", (double) level);
-                variables.put("value", context.getValue());
-                variables.put("alt_value", context.getAltValue());
-
-                // 固定冷却优先筛除，不再让冷却中的效果重复执行条件查询。
-                String cooldownKey = active.getCooldownKey();
-                long cooldownTicks = LevelCooldownPolicy.resolveCooldownTicks(effectBlock, level, variables);
-                if (cooldownTicks > 0
-                        && cooldownManager.isOnCooldown(player.getUniqueId(), cooldownKey)) {
-                    continue;
-                }
-
-                // 检查所有条件
-                boolean allConditionsMet = true;
-                List<ConditionCommit> postCommits = null;
-                if (effectBlock.getConditions() != null) {
-                    for (EnchantmentData.ConditionConfig condConfig : effectBlock.getConditions()) {
-                        Condition condition = condConfig == null ? null : conditionRegistry.get(condConfig.getType());
-                        if (condition == null) {
-                            allConditionsMet = false;
-                            break;
-                        }
-                        ConditionContext condContext = new ConditionContext(
-                                plugin, context, condConfig, level, variables, active.getData().getId()
-                        );
-                        boolean passed;
-                        try {
-                            passed = condition.check(condContext);
-                        } catch (Exception ex) {
-                            plugin.getLogger().warning("检查条件 "
-                                    + condConfig.getType() + " 时出错: " + ex.getMessage());
-                            passed = false;
-                        }
-                        if (!passed) {
-                            allConditionsMet = false;
-                            break;
-                        }
-                        // 带副作用的条件推迟到动作执行后提交
-                        if (condition.requiresPostCommit()) {
-                            if (postCommits == null) {
-                                postCommits = new ArrayList<>(2);
-                            }
-                            postCommits.add(new ConditionCommit(condition, condContext));
-                        }
-                    }
-                }
-
-                if (!allConditionsMet) {
-                    continue;
-                }
-
-                int actionCount = 0;
-                if (effectBlock.getActions() != null) {
-                    for (EnchantmentData.ActionConfig action : effectBlock.getActions()) {
-                        if (action != null && effectRegistry.get(action.getType()) != null) {
-                            actionCount++;
-                        }
-                    }
-                }
-                long reservationTick = effectBudget.reserve(actionCount, maxEffectsPerTick);
-                if (reservationTick < 0L) {
-                    continue;
-                }
-
-                // 执行所有动作
-                boolean actionExecuted = false;
-                int attemptedActions = 0;
-                try {
-                    for (EnchantmentData.ActionConfig actionConfig : effectBlock.getActions()) {
-                        if (actionConfig == null) {
-                            continue;
-                        }
-                        Effect effect = effectRegistry.get(actionConfig.getType());
-                        if (effect == null) {
-                            continue;
-                        }
-                        attemptedActions++;
-                        EffectContext effectContext = new EffectContext(
-                                plugin, context, actionConfig, level, variables
-                        );
-                        try {
-                            effect.execute(effectContext);
-                            actionExecuted = true;
-                        } catch (Exception ex) {
-                            plugin.getLogger().warning("执行效果 "
-                                    + actionConfig.getType() + " 时出错: " + ex.getMessage());
-                        }
-                        if (effectContext.isStopChain()) {
-                            break;
-                        }
-                    }
-                } finally {
-                    effectBudget.release(reservationTick, actionCount - attemptedActions);
-                    if (equipment != null && attemptedActions > 0) {
-                        equipment.invalidate();
-                    }
-                }
-
-                if (!actionExecuted) {
-                    continue;
-                }
-
-                // 动作阶段完成, 提交带副作用的条件 (如冷却记录)
-                if (postCommits != null) {
-                    for (ConditionCommit commit : postCommits) {
-                        try {
-                            commit.condition().onEffectsExecuted(commit.context());
-                        } catch (Exception ex) {
-                            plugin.getLogger().warning("提交条件 "
-                                    + commit.condition().getId() + " 副作用时出错: " + ex.getMessage());
-                        }
-                    }
-                }
-
-                // 设置冷却
-                if (cooldownTicks > 0) {
-                    cooldownManager.setCooldown(
-                            player.getUniqueId(), cooldownKey, cooldownTicks);
+            for (ActiveEnchantment active : activeEnchantments) {
+                if (!running) break;
+                if (active.getEffectBlock().acceptsVariant(context.getVariant())) {
+                    runner.execute(active, context, equipment);
                 }
             }
         } finally {
@@ -390,6 +304,16 @@ public class EffectPipeline {
         List<ActiveEnchantment> result = new ArrayList<>();
         if (onlyItem != null) {
             collectActiveEnchantments(onlyItem, bindings, pdc, result, equipment);
+            if (triggerId.equals("BOW_ATTACK") || triggerId.equals("CROSSBOW_ATTACK")
+                    || triggerId.equals("BOW_SHOOT") || triggerId.equals("CROSSBOW_SHOOT")) {
+                PlayerInventory inventory = player.getInventory();
+                for (ItemStack other : new ItemStack[]{inventory.getItemInMainHand(), inventory.getItemInOffHand(),
+                        inventory.getHelmet(), inventory.getChestplate(), inventory.getLeggings(), inventory.getBoots()}) {
+                    if (other != null && other.getType() != Material.BOW && other.getType() != Material.CROSSBOW) {
+                        collectActiveEnchantments(other, bindings, pdc, result, null);
+                    }
+                }
+            }
         } else if (equipment != null) {
             for (int slot = 0; slot < TimerEquipment.SLOTS; slot++) {
                 collectActiveEnchantments(equipment.item(slot), bindings, pdc, result, equipment);
@@ -562,7 +486,7 @@ public class EffectPipeline {
         budgetClockTask = null;
     }
 
-    // ==================== 内置组件注册（待实现） ====================
+    // ==================== 内置组件注册 ====================
 
     public static void registerBuiltinTriggers(TriggerRegistry triggerRegistry) {
         // 近战
@@ -772,6 +696,7 @@ public class EffectPipeline {
     }
 
     public static void registerBuiltinConditions(ConditionRegistry conditionRegistry) {
+        conditionRegistry.register("event_block_is", EventBlockIsCondition::new);
         conditionRegistry.register("chance", ChanceCondition::new);
         conditionRegistry.register("health_below", HealthBelowCondition::new);
         conditionRegistry.register("in_biome", InBiomeCondition::new);
@@ -846,6 +771,7 @@ public class EffectPipeline {
     }
 
     public static void registerBuiltinEffects(EffectRegistry effectRegistry) {
+        effectRegistry.register("XP_MULTIPLY", XpMultiplyEffect::new);
         effectRegistry.register("DAMAGE_MULTIPLY", DamageMultiplyEffect::new);
         effectRegistry.register("DAMAGE_ADD", DamageAddEffect::new);
         effectRegistry.register("DAMAGE_REDUCE", DamageReduceEffect::new);
@@ -880,10 +806,9 @@ public class EffectPipeline {
                 {"HELD_ITEM,TARGET_ITEM,DROP,INVENTORY",
                         "REPAIR,DAMAGE,DUPLICATE,CONSUME,TRANSFORM,ADD_LORE,SET_NAME,SET_MODEL,ADD_ENCHANT,REMOVE_ENCHANT,TRANSFER_ENCHANT,AUTO_SMELT,AUTO_PICKUP,MULTIPLY_DROPS,FILTER_DROPS,TELEKINESIS"},
                 {"BLOCK,AREA,LINE,SPHERE",
-                        "BREAK,PLACE,REPLACE,AGE_CROP,REPLANT,TILL,MELT,FREEZE_WATER,LIGHTNING,EXPLOSION,SHOCKWAVE,PARTICLE_FIELD,SOUND_FIELD,GLOW_ORE,VEIN_MINE,MINE_RADIUS,DROP_BLOCK_LOOT,CANCEL_BLOCK_DROP"}
+                        "BREAK,PLACE,REPLACE,AGE_CROP,REPLANT,TILL,MELT,FREEZE_WATER,LIGHTNING,EXPLOSION,SHOCKWAVE"}
         };
         Set<String> existing = new HashSet<>(effectRegistry.getRegisteredIds());
-        int added = 0;
         for (String[] family : families) {
             String[] targets = family[0].split(",");
             String[] operations = family[1].split(",");
@@ -893,10 +818,6 @@ public class EffectPipeline {
                     if (!existing.contains(id)) {
                         effectRegistry.register(id, () -> new CatalogEffect(id));
                         existing.add(id);
-                        added++;
-                    }
-                    if (added >= 270) {
-                        return;
                     }
                 }
             }
@@ -923,6 +844,29 @@ public class EffectPipeline {
 
     public FotiaEnchantment getPlugin() {
         return plugin;
+    }
+
+    /** 每一批只读一次装备。按可能触发的非方块动作估算开销，未实际执行的额度在批次结束时退回。 */
+    public int beginMiningBatch(Player player, int requested) {
+        PDCManager pdc = getPdcManager();
+        if (pdc == null) return requested;
+        var registered = getRegisteredEnchantments();
+        var inventory = player.getInventory();
+        int cost = 0;
+        for (ItemStack item : new ItemStack[]{inventory.getItemInMainHand(), inventory.getItemInOffHand(),
+                inventory.getHelmet(), inventory.getChestplate(), inventory.getLeggings(), inventory.getBoots()}) {
+            if (!isRuntimeEffectSource(item)) continue;
+            for (var entry : pdc.getEnchantments(item).entrySet()) {
+                EnchantmentData data = registered.get(entry.getKey());
+                if (entry.getValue() <= 0 || data == null || !data.isEnabled() || !pdc.isApplicable(item, data)) continue;
+                cost += runner.secondaryBreakCost(data);
+            }
+        }
+        return effectBudget.beginMiningBatch(requested, cost, maxEffectsPerTick);
+    }
+
+    public void endMiningBatch() {
+        effectBudget.endMiningBatch();
     }
 
     public int getMaxEffectsPerTick() {
@@ -960,8 +904,7 @@ public class EffectPipeline {
             this.data = data;
             this.effectBlock = effectBlock;
             this.effectIndex = effectIndex;
-            this.cooldownKey = (data != null && data.getId() != null ? data.getId() : "?")
-                    + ":" + effectIndex;
+            this.cooldownKey = cooldownKey(data, effectBlock, effectIndex);
         }
 
         public EnchantmentData getData() {
@@ -987,10 +930,11 @@ public class EffectPipeline {
     private record ExecutionKey(java.util.UUID playerId, String triggerId) {
     }
 
-    /**
-     * 条件通过后待提交的副作用 (动作执行完成后统一提交)
-     */
-    private record ConditionCommit(Condition condition, ConditionContext context) {
+    static String cooldownKey(EnchantmentData data, EnchantmentData.EffectBlock block, int index) {
+        if (block != null && block.getCooldownGroup() != null) {
+            return "group/" + block.getCooldownGroup().toLowerCase(Locale.ROOT);
+        }
+        return (data != null && data.getId() != null ? data.getId() : "?") + ":" + index;
     }
 
     /**
@@ -1010,7 +954,7 @@ public class EffectPipeline {
                                  EnchantmentData.EffectBlock effectBlock,
                                  int effectIndex) {
             this(data, level, item, effectBlock, effectIndex,
-                    (data != null && data.getId() != null ? data.getId() : "?") + ":" + effectIndex);
+                    cooldownKey(data, effectBlock, effectIndex));
         }
 
         public ActiveEnchantment(EnchantmentData data,

@@ -36,6 +36,7 @@ public class EnchantmentGuideGUI extends BaseGUI {
     private final NamespacedKey actionTagKey;
     private final NamespacedKey categoryTagKey;
 
+    private final GuideFilters filters = new GuideFilters();
     private MenuConfig menu;
     private String currentCategory = "all";
     private int currentPage = 0;
@@ -65,9 +66,10 @@ public class EnchantmentGuideGUI extends BaseGUI {
         }
 
         renderCategoryTabs();
-        currentList = filterByCategory(currentCategory);
+        currentList = filters.apply(plugin, player, currentCategory);
         renderEnchantList();
         renderControls();
+        renderFilters();
         fillMenuBackground(menu);
     }
 
@@ -317,6 +319,24 @@ public class EnchantmentGuideGUI extends BaseGUI {
         String action = pdc.get(actionTagKey, PersistentDataType.STRING);
         if (action != null) {
             switch (action) {
+                case "search" -> {
+                    if (event.isRightClick()) {
+                        search("");
+                        refresh();
+                    } else {
+                        plugin.getGuiManager().searchGuide(this);
+                    }
+                }
+                case "rarity-filter" -> {
+                    filters.cycle(plugin.getEnchantmentManager().getEnabled(), event.isRightClick());
+                    currentPage = 0;
+                    refresh();
+                }
+                case "held-filter" -> {
+                    filters.toggleHeld();
+                    currentPage = 0;
+                    refresh();
+                }
                 case "previous" -> {
                     currentPage--;
                     refresh();
@@ -344,23 +364,29 @@ public class EnchantmentGuideGUI extends BaseGUI {
     public void handleClose(InventoryCloseEvent event) {
     }
 
-    private List<EnchantmentData> filterByCategory(String category) {
-        List<EnchantmentData> all = new ArrayList<>(plugin.getEnchantmentManager().getEnabled());
-        if ("all".equalsIgnoreCase(category)) {
-            return all;
-        }
+    public void search(String query) {
+        filters.search(query);
+        currentPage = 0;
+    }
 
-        List<EnchantmentData> result = new ArrayList<>();
-        String lower = category.toLowerCase(Locale.ROOT);
-        for (EnchantmentData data : all) {
-            String dataCategory = data.getCategory();
-            String group = data.getGroup();
-            if ((dataCategory != null && dataCategory.toLowerCase(Locale.ROOT).equals(lower))
-                    || (group != null && group.toLowerCase(Locale.ROOT).equals(lower))) {
-                result.add(data);
-            }
-        }
-        return result;
+    private void renderFilters() {
+        Map<String, String> values = Map.of(
+                "query", filters.query().isBlank() ? lang("guide-gui.filter-all") : filters.query(),
+                "rarity", filters.rarity() == null ? lang("guide-gui.filter-all") : rarityName(filters.rarity()),
+                "held", lang(filters.heldOnly() ? "guide-gui.filter-on" : "guide-gui.filter-off"),
+                "count", Integer.toString(currentList.size()));
+        renderFilter("search", Material.COMPASS, 46, values);
+        renderFilter("rarity-filter", Material.AMETHYST_SHARD, 47, values);
+        renderFilter("held-filter", Material.IRON_PICKAXE, 51, values);
+    }
+
+    private void renderFilter(String id, Material material, int fallback, Map<String, String> values) {
+        int slot = menu.roleSlot(id, fallback);
+        if (!isValidSlot(slot) || inventory.getItem(slot) != null || menu.enchantmentSlots().contains(slot)
+                || slot == menu.roleSlot("previous-page", 45) || slot == menu.roleSlot("next-page", 53)
+                || slot == menu.roleSlot("close", 49)) return;
+        renderControl(id, id, material, slot, "lang:guide-gui." + id,
+                List.of("lang:guide-gui." + id + "-hint", "lang:guide-gui.filter-count"), values);
     }
 
     private String localizeCategory(String category) {

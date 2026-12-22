@@ -11,6 +11,8 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.Event;
+import org.bukkit.inventory.EquipmentSlot;
 
 /**
  * 交互方块触发器 - 玩家右键点击方块时触发
@@ -36,23 +38,27 @@ public class InteractBlockTrigger implements Trigger, Listener {
         HandlerList.unregisterAll(this);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH)
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) {
+        boolean air = event.getAction() == Action.RIGHT_CLICK_AIR;
+        if (air) {
+            // 空气交互默认禁止使用方块，不能按 isCancelled() 过滤。
+            if (event.getHand() != EquipmentSlot.HAND || event.useItemInHand() == Event.Result.DENY
+                    || event.getItem() == null) return;
+        } else if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.isCancelled()) {
             return;
         }
         Player player = event.getPlayer();
-        if (player == null) {
-            return;
-        }
         TriggerContext context = TriggerContext.builder()
                 .player(player)
                 .event(event)
                 .item(event.getItem())
                 .value(1)
                 .altValue(0)
+                .variant(air ? "AIR" : "BLOCK")
                 .triggerId(getId())
                 .build();
-        pipeline.execute(context);
+        if (air) pipeline.executeForItem(context, event.getItem());
+        else pipeline.execute(context);
     }
 }

@@ -50,7 +50,7 @@ public final class EnchantmentEffectDescriptionFormatter {
         List<LevelSummary> summaries = new ArrayList<>();
         for (int level : levels) {
             for (EnchantmentData.EffectBlock block : data.getEffects()) {
-                if (!blockAppliesToLevel(block, level)) {
+                if (!EnchantmentEffectDescriptionFormatter.appliesToLevel(block.getConditions(), level)) {
                     continue;
                 }
                 List<Phrase> phrases = actionPhrases(block, level);
@@ -66,8 +66,8 @@ public final class EnchantmentEffectDescriptionFormatter {
         return List.copyOf(summaries);
     }
 
-    private static boolean blockAppliesToLevel(EnchantmentData.EffectBlock block, int level) {
-        for (EnchantmentData.ConditionConfig condition : block.getConditions()) {
+    static boolean appliesToLevel(List<EnchantmentData.ConditionConfig> conditions, int level) {
+        for (EnchantmentData.ConditionConfig condition : conditions) {
             String type = condition.getType() == null ? "" : condition.getType().toLowerCase(Locale.ROOT);
             if (!type.equals("expression_true") && !type.equals("expression_false")) {
                 continue;
@@ -177,6 +177,7 @@ public final class EnchantmentEffectDescriptionFormatter {
     private static List<Phrase> actionPhrases(EnchantmentData.EffectBlock block, int level) {
         List<Phrase> phrases = new ArrayList<>();
         for (EnchantmentData.ActionConfig action : block.getActions()) {
+            if (!EnchantmentEffectDescriptionFormatter.appliesToLevel(action.getConditions(), level)) continue;
             String type = action.getType() == null ? "" : action.getType().toUpperCase(Locale.ROOT);
             Phrase phrase = switch (type) {
                 case "HEAL" -> phrase("HEAL", Map.of(
@@ -188,12 +189,14 @@ public final class EnchantmentEffectDescriptionFormatter {
                 case "DAMAGE_ADD" -> phrase("DAMAGE_ADD", Map.of("amount", number(value(action, level))));
                 case "TRUE_DAMAGE" -> phrase("TRUE_DAMAGE", Map.of("amount", number(value(action, level))));
                 case "DAMAGE_REDUCE" -> phrase("DAMAGE_REDUCE", Map.of("percent", number(value(action, level))));
-                case "DAMAGE_MULTIPLY" -> phrase("DAMAGE_MULTIPLY", Map.of("multiplier", number(value(action, level))));
+                case "PROJECTILE_HOMING" -> phrase(type, Map.of());
+                case "BLOCK_AGE_CROP" -> phrase(type, Map.of("stages", number(param(action, "stages", level))));
+                case "DAMAGE_MULTIPLY", "XP_MULTIPLY" -> phrase(type, Map.of("multiplier", precise(value(action, level))));
                 case "LIFESTEAL", "TARGET_LIFESTEAL" -> lifestealPhrase(action, level);
                 case "IGNITE_TARGET" -> phrase("IGNITE_TARGET", Map.of("seconds", ticks(action, level)));
                 case "THORNS" -> phrase("THORNS", Map.of("percent", number(value(action, level))));
                 case "BONUS_DROP" -> phrase("BONUS_DROP", Map.of(
-                        "multiplier", number(paramOrValue(action, "multiplier", level))
+                        "multiplier", precise(action.getExtraParams().containsKey("multiplier") ? param(action, "multiplier", level) : 1 + Math.max(0, value(action, level)))
                 ));
                 case "LAUNCH" -> phrase("LAUNCH", Map.of("power", number(value(action, level))));
                 case "LIGHTNING" -> phrase("LIGHTNING", Map.of());
@@ -292,6 +295,12 @@ public final class EnchantmentEffectDescriptionFormatter {
         } catch (RuntimeException ignored) {
             return 0.0;
         }
+    }
+
+    static String precise(double value) {
+        if (!Double.isFinite(value)) return "0";
+        return java.math.BigDecimal.valueOf(value).setScale(4, java.math.RoundingMode.HALF_UP)
+                .stripTrailingZeros().toPlainString();
     }
 
     public static String number(double value) {

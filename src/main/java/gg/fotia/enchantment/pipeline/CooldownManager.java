@@ -93,7 +93,8 @@ public class CooldownManager {
             });
             return;
         }
-        long expireAt = System.currentTimeMillis() + ticks * MS_PER_TICK;
+        long now = System.currentTimeMillis();
+        long expireAt = now + Math.min(ticks, (Long.MAX_VALUE - now) / MS_PER_TICK) * MS_PER_TICK;
         cooldowns.compute(playerId, (id, current) -> {
             Map<String, Long> playerMap = current == null ? new ConcurrentHashMap<>() : current;
             playerMap.put(key, expireAt);

@@ -28,7 +28,7 @@ explosive_arrow:
 homing_arrow:
   name: "Homing Arrow"
   description:
-    - "Arrows automatically track the nearest enemy"
+    - "矢が前方に見えるモンスターや敵プレイヤーを追尾することがあります。"
 
 frost_shield:
   name: "Frost Shield"
@@ -38,7 +38,7 @@ frost_shield:
 thorn_nova:
   name: "Thorn Nova"
   description:
-    - "Reflect damage to nearby enemies when hit"
+    - "付近に他のプレイヤーが二人以上いると、被弾時に爆発と反撃が起きることがあります。"
 
 vitality_spring:
   name: "Vitality Spring"
@@ -180,7 +180,7 @@ flare_shot:
 frost_arrow:
   name: "Frost Arrow"
   description:
-    - "Projectile hits have a chance to slow the target."
+    - "矢が命中すると移動速度を下げ、追加ダメージを与えることがあります。"
 
 storm_bolt:
   name: "Storm Bolt"
@@ -395,7 +395,7 @@ timber_surge:
 crop_blessing:
   name: "Crop Blessing"
   description:
-    - "Harvesting crops has a chance to grant extra drops."
+    - "ベリーなどを右クリックで収穫すると追加のドロップを得ることがあります。"
 
 stone_eater:
   name: "Stone Eater"
@@ -455,7 +455,7 @@ silk_heat:
 gardener_grace:
   name: "Gardener Grace"
   description:
-    - "Using bone meal has a chance to improve the harvest."
+    - "骨粉を使うと作物がさらに成長することがあります。"
 
 excavator_rhythm:
   name: "Excavator Rhythm"

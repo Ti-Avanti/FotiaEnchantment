@@ -37,7 +37,7 @@ public class GUICommand implements SubCommand {
 
     @Override
     public String getUsage() {
-        return "/fe gui [guide|admin]";
+        return "/fe gui [guide|admin] [search]";
     }
 
     @Override
@@ -57,7 +57,10 @@ public class GUICommand implements SubCommand {
             return;
         }
 
-        plugin.getGuiManager().open(new EnchantmentGuideGUI(plugin, player));
+        EnchantmentGuideGUI guide = new EnchantmentGuideGUI(plugin, player);
+        int first = args.length > 0 && "guide".equals(mode) ? 1 : 0;
+        if (args.length > first) guide.search(String.join(" ", java.util.Arrays.copyOfRange(args, first, args.length)));
+        plugin.getGuiManager().open(guide);
     }
 
     @Override

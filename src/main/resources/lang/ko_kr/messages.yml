@@ -27,7 +27,7 @@ item-not-found: "{prefix}<!i><red>Item <gold>{item_id}</gold> not found"
 rarity-not-found: "{prefix}<!i><red>알 수 없는 희귀도 <gold>{rarity}</gold>"
 
 # Command messages
-command-help: "{prefix}<!i><gold>Commands: <yellow>/fe list [category] [page]</yellow><gray>, <yellow>/fe info <enchant_id></yellow><gray>, <yellow>/fe gui [guide|admin]</yellow><gray>, <yellow>/fe reload</yellow>"
+command-help: "{prefix}<!i><gold>Commands: <yellow>/fe list [category] [page]</yellow><gray>, <yellow>/fe info <enchant_id></yellow><gray>, <yellow>/fe gui [guide|admin] [search]</yellow><gray>, <yellow>/fe debug</yellow><gray>, <yellow>/fe reload</yellow>"
 give-success: "{prefix}<!i><green>Gave <gold>{player}</gold> enchanted book: <gold>{enchant_name} {level}</gold>"
 admin-gui-give-book-success: "{prefix}<!i><green>Received enchanted book: <gold>{enchant_name} {level}</gold>"
 give-item-success: "{prefix}<!i><green>Gave <gold>{player}</gold> item: <gold>{item_name}</gold> x{amount}"
@@ -75,3 +75,17 @@ reload-in-progress: "{prefix}<!i><yellow>설정을 업데이트하는 중입니�
 reload-failed: "{prefix}<!i><red>설정 업데이트에 실패했습니다. 콘솔을 확인하세요."
 
 dependency-incompatible: "<!i><red>FotiaEnchantment를 활성화할 수 없습니다. Minecraft {minecraft}에는 PacketEvents {required} 이상이 필요합니다(현재: {installed}). 업데이트 후 서버를 다시 시작하세요.</red>"
+
+# 附魔调试与图鉴搜索
+debug-usage: "{prefix}<!i><yellow>사용법 /fe debug [on [ID]|off]"
+debug-on: "{prefix}<!i><yellow>마법 부여 디버그 켜짐 · {enchant_id}"
+debug-off: "{prefix}<!i><yellow>마법 부여 디버그 꺼짐"
+debug-success: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <green>실행 완료 · {detail}"
+debug-condition: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>조건 불충족 · {detail}"
+debug-cooldown: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>재사용 대기 시간 {detail}틱 남음"
+debug-skipped: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>적용할 대상이나 효과 없음 · {detail}"
+debug-budget: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>틱당 작업 한도 도달"
+debug-protected: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>이 위치에서는 효과가 차단됩니다"
+debug-error: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>실행 오류 · {detail}"
+guide-search-prompt: "{prefix}<!i><yellow>30초 이내에 이름 또는 ID를 입력하세요. cancel을 입력하면 돌아갑니다. 입력 내용은 공개되지 않습니다."
+guide-search-timeout: "{prefix}<!i><yellow>검색 시간이 초과되어 채팅으로 돌아갑니다."

@@ -51,6 +51,19 @@ class EffectPipelineTriggerIndexTest {
                 "Enchanted books must store enchantments without triggering their effects directly");
     }
 
+    @Test
+    void namedCooldownIsSharedAcrossEnchantmentsOnlyWhenOptedIn() {
+        var first = block("MINE_BLOCK");
+        var second = block("MINE_ORE");
+        first.setCooldownGroup("Quarry");
+        second.setCooldownGroup(" quarry ");
+        var index = EffectPipeline.buildTriggerIndex(List.of(enchantment("a", true, first),
+                enchantment("b", true, second, block("MINE_ORE"))));
+        String key = index.get("MINE_BLOCK").getFirst().getCooldownKey();
+        assertEquals(key, index.get("MINE_ORE").getFirst().getCooldownKey());
+        assertEquals("b:1", index.get("MINE_ORE").getLast().getCooldownKey());
+    }
+
     private static EnchantmentData enchantment(String id, boolean enabled, EnchantmentData.EffectBlock... blocks) {
         EnchantmentData data = new EnchantmentData();
         data.setId(id);

@@ -13,6 +13,24 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 class EnchantmentGuideDescriptionFormatterTest {
 
     @Test
+    void preservesFractionalMultipliersAndOnlyListsUnlockedActions() {
+        var data = new EnchantmentData();
+        data.setMaxLevel(3);
+        var block = new EnchantmentData.EffectBlock();
+        block.setTrigger("GAIN_XP");
+        var xp = new EnchantmentData.ActionConfig("XP_MULTIPLY", "1 + {level} * 0.25");
+        var heal = new EnchantmentData.ActionConfig("HEAL", "2");
+        heal.setConditions(List.of(new EnchantmentData.ConditionConfig("expression_true", "{level} >= 2")));
+        block.setActions(List.of(xp, heal));
+        data.setEffects(List.of(block));
+        var summaries = EnchantmentEffectDescriptionFormatter.buildSummaries(data, List.of(1, 2, 3));
+        assertEquals(1, summaries.getFirst().phrases().size());
+        assertEquals(2, summaries.get(1).phrases().size());
+        assertEquals("1.25", summaries.getFirst().phrases().getFirst().placeholders().get("multiplier"));
+        assertEquals("1.75", summaries.getLast().phrases().getFirst().placeholders().get("multiplier"));
+    }
+
+    @Test
     void computesLevelSpecificChanceHealingAndPotionDuration() {
         EnchantmentData data = new EnchantmentData();
         data.setMaxLevel(5);

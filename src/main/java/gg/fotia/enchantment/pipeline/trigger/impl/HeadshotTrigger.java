@@ -41,7 +41,7 @@ public class HeadshotTrigger implements Trigger, Listener {
         HandlerList.unregisterAll(this);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onHeadshot(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Projectile projectile)) return;
         if (!(projectile.getShooter() instanceof Player player)) return;

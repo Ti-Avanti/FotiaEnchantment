@@ -54,6 +54,6 @@ public class BowShootTrigger implements Trigger, Listener {
                 .altValue(0)
                 .triggerId(getId())
                 .build();
-        pipeline.execute(context);
+        pipeline.executeForWeapon(context, bow);
     }
 }

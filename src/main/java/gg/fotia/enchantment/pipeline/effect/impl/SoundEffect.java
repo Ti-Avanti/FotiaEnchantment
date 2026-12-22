@@ -1,5 +1,6 @@
 package gg.fotia.enchantment.pipeline.effect.impl;
 
+import gg.fotia.enchantment.compat.BukkitRegistryCompat;
 import gg.fotia.enchantment.pipeline.effect.Effect;
 import gg.fotia.enchantment.pipeline.effect.EffectContext;
 import org.bukkit.Location;
@@ -34,21 +35,40 @@ public class SoundEffect implements Effect {
     @Override
     public void execute(EffectContext context) {
         String soundName = context.getExtraParam("sound");
-        if (soundName == null || soundName.isEmpty()) return;
+        if (soundName == null || soundName.isEmpty()) {
+            context.skip();
+            return;
+        }
 
         Sound sound = resolveSound(soundName);
-        if (sound == null) return;
+        if (sound == null) {
+            context.skip();
+            return;
+        }
 
         float volume = (float) context.getDoubleParam("volume", 1.0);
         float pitch = (float) context.getDoubleParam("pitch", 1.0);
 
         Location location = EffectLocation.resolve(context, 0.0);
-        if (location == null) return;
+        if (location == null) {
+            context.skip();
+            return;
+        }
 
         World world = location.getWorld();
         if (world == null) return;
 
-        world.playSound(location, sound, SoundCategory.PLAYERS, volume, pitch);
+        if (!context.parameters().containsKey("radius")) {
+            world.playSound(location, sound, SoundCategory.PLAYERS, volume, pitch);
+            return;
+        }
+        double radius = Math.clamp(context.getDoubleParam("radius", 16), 0, 128);
+        for (var listener : world.getNearbyPlayers(location, radius)) {
+            if (org.bukkit.Bukkit.isOwnedByCurrentRegion(listener)
+                    && listener.getLocation().distanceSquared(location) <= radius * radius) {
+                listener.playSound(location, sound, SoundCategory.PLAYERS, volume, pitch);
+            }
+        }
     }
 
     private Sound resolveSound(String name) {
@@ -73,7 +93,7 @@ public class SoundEffect implements Effect {
         private static Map<String, Sound> build() {
             Map<String, Sound> sounds = new HashMap<>();
             for (Sound sound : Registry.SOUNDS) {
-                NamespacedKey key = sound.getKey();
+                NamespacedKey key = BukkitRegistryCompat.keyOf(sound);
                 if (NamespacedKey.MINECRAFT.equals(key.getNamespace())) {
                     sounds.putIfAbsent(key.getKey().replace('.', '_'), sound);
                 }

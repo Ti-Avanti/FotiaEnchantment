@@ -1,6 +1,10 @@
 package gg.fotia.enchantment.gui;
 
 import gg.fotia.enchantment.FotiaEnchantment;
+import gg.fotia.enchantment.gui.guide.EnchantmentGuideGUI;
+import gg.fotia.enchantment.util.SchedulerUtils;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -32,6 +36,15 @@ import java.util.UUID;
 public class GUIManager implements Listener {
 
     private final FotiaEnchantment plugin;
+    private static final class Search {
+        private final EnchantmentGuideGUI guide;
+
+        private Search(EnchantmentGuideGUI guide) {
+            this.guide = guide;
+        }
+    }
+
+    private final Map<UUID, Search> searches = new ConcurrentHashMap<>();
     private final Map<UUID, BaseGUI> openGUIs = new ConcurrentHashMap<>();
 
     public GUIManager(FotiaEnchantment plugin) {
@@ -43,6 +56,7 @@ public class GUIManager implements Listener {
      */
     public void open(BaseGUI gui) {
         if (gui == null) return;
+        searches.remove(gui.getPlayer().getUniqueId());
         gui.open();
         openGUIs.put(gui.getPlayer().getUniqueId(), gui);
     }
@@ -69,6 +83,7 @@ public class GUIManager implements Listener {
      * 避免监听器注销后玩家关闭界面时物品永久丢失。
      */
     public void shutdown() {
+        searches.clear();
         if (openGUIs.isEmpty()) return;
         List<BaseGUI> guis = new ArrayList<>(openGUIs.values());
         // 先清空追踪, 避免 closeInventory 触发的 InventoryCloseEvent 二次处理
@@ -158,6 +173,39 @@ public class GUIManager implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         openGUIs.remove(event.getPlayer().getUniqueId());
+        searches.remove(event.getPlayer().getUniqueId());
+    }
+
+    public void searchGuide(EnchantmentGuideGUI guide) {
+        Player player = guide.getPlayer();
+        SchedulerUtils.runEntityTask(plugin, player, () -> {
+            if (getOpen(player) != guide) return;
+            player.closeInventory();
+            Search search = new Search(guide);
+            searches.put(player.getUniqueId(), search);
+            plugin.getMessageHelper().sendMessage(player, "guide-search-prompt");
+            SchedulerUtils.runEntityTaskLater(plugin, player, () -> {
+                if (searches.remove(player.getUniqueId(), search)) {
+                    plugin.getMessageHelper().sendMessage(player, "guide-search-timeout");
+                }
+            }, 600);
+        });
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onSearchInput(AsyncChatEvent event) {
+        if (searches.isEmpty()) return;
+        Player player = event.getPlayer();
+        Search search = searches.remove(player.getUniqueId());
+        if (search == null) return;
+        EnchantmentGuideGUI guide = search.guide;
+        event.setCancelled(true);
+        String text = PlainTextComponentSerializer.plainText().serialize(event.originalMessage());
+        SchedulerUtils.runEntityTask(plugin, player, () -> {
+            if (!player.isOnline() || !player.hasPermission("fotia.enchantment.use") || getOpen(player) != null) return;
+            if (!"cancel".equalsIgnoreCase(text.strip())) guide.search(text);
+            open(guide);
+        });
     }
 
     static boolean isTrackedInventoryClose(Object trackedInventory, Object closedInventory) {

@@ -1,51 +1,24 @@
 package gg.fotia.enchantment.pipeline.effect.impl;
 
+import gg.fotia.enchantment.mining.BlockOperations;
 import gg.fotia.enchantment.compat.BukkitAttributes;
 import gg.fotia.enchantment.compat.BukkitRegistryCompat;
 import gg.fotia.enchantment.pipeline.effect.Effect;
+import gg.fotia.enchantment.pipeline.effect.TargetSelector;
+import gg.fotia.enchantment.pipeline.effect.ProjectileHoming;
 import gg.fotia.enchantment.pipeline.effect.EffectContext;
-import gg.fotia.enchantment.pipeline.trigger.TriggerContext;
-import gg.fotia.enchantment.util.LegacyColorConverter;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.Particle;
-import org.bukkit.Registry;
-import org.bukkit.Sound;
-import org.bukkit.World;
-import org.bukkit.block.Block;
-import org.bukkit.block.BlockFace;
-import org.bukkit.block.data.Ageable;
-import org.bukkit.block.data.BlockData;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.Fireball;
-import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.entity.Projectile;
-import org.bukkit.event.Cancellable;
-import org.bukkit.event.Event;
-import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.event.entity.EntityDropItemEvent;
-import org.bukkit.event.entity.ProjectileHitEvent;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 /**
  * 对标目录效果实现。
@@ -55,15 +28,16 @@ import java.util.Map;
  */
 public class CatalogEffect implements Effect {
 
-    private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
     private static final List<String> TARGET_PREFIXES = List.of(
             "NEARBY_ENEMY", "NEARBY_ALLY", "HELD_ITEM", "TARGET_ITEM", "INVENTORY",
             "PROJECTILE", "TARGET", "SPHERE", "BLOCK", "AREA", "LINE", "DROP", "SELF");
 
     private final String id;
+    private final Parts parts;
 
     public CatalogEffect(String id) {
         this.id = id == null ? "" : id.toUpperCase(Locale.ROOT);
+        this.parts = parse(this.id);
     }
 
     @Override
@@ -72,8 +46,12 @@ public class CatalogEffect implements Effect {
     }
 
     @Override
+    public boolean isBlockOperation() {
+        return parts != null && !isLivingOperation(parts.operation()) && !isItemOperation(parts.operation());
+    }
+
+    @Override
     public void execute(EffectContext context) {
-        Parts parts = parse(id);
         if (parts == null || context == null || context.getTriggerContext() == null) {
             return;
         }
@@ -83,10 +61,10 @@ public class CatalogEffect implements Effect {
             return;
         }
         if (isItemOperation(parts.operation())) {
-            itemOperation(parts, context);
+            ItemOperations.execute(parts.target(), parts.operation(), context);
             return;
         }
-        worldOperation(parts, context);
+        BlockOperations.execute(parts.target(), parts.operation(), context);
     }
 
     private static Parts parse(String id) {
@@ -126,8 +104,39 @@ public class CatalogEffect implements Effect {
         if (player == null) {
             return;
         }
-        List<LivingEntity> targets = resolveLivingTargets(parts.target(), context);
-        double value = amount(context, 1.0D);
+        if ("HOMING".equals(parts.operation()) && "PROJECTILE".equals(parts.target())) {
+            ProjectileHoming.apply(context, context.getTriggerContext().getTarget());
+            return;
+        }
+        double value = context.amount(1);
+        if ("VORTEX".equals(parts.operation())) {
+            List<LivingEntity> nearby = TargetSelector.nearby(context, player.getLocation(),
+                    "NEARBY_ENEMY".equals(parts.target()) ? parts.target() : "ALL", 6);
+            if (nearby.isEmpty()) context.skip();
+            for (LivingEntity entity : nearby) pullTo(entity, player.getLocation(), value);
+            return;
+        }
+        if ("TARGET".equals(parts.target()) && "DAMAGE_ADD".equals(parts.operation())
+                && context.parameters().containsKey("chain-targets")) {
+            double falloff = Math.clamp(context.getDoubleParam("chain-falloff", 1), 0, 1);
+            for (LivingEntity entity : TargetSelector.chain(context, context.getTriggerContext().getTarget())) {
+                damage(entity, value, player);
+                value *= falloff;
+            }
+            return;
+        }
+        List<LivingEntity> targets = TargetSelector.resolve(parts.target(), context);
+        if (targets.isEmpty()) {
+            context.skip();
+            return;
+        }
+        // 修改的是同一个伤害事件，即使附近存在多个目标也只能结算一次。
+        switch (parts.operation()) {
+            case "DAMAGE_MULTIPLY" -> { multiplyDamageEvent(context, value); return; }
+            case "DAMAGE_REDUCE" -> { reduceDamageEvent(context, value); return; }
+            case "DAMAGE_CAP" -> { capDamageEvent(context, value); return; }
+            case "HOMING" -> { ProjectileHoming.apply(context, targets.getFirst()); return; }
+        }
         int duration = context.getIntParam("duration", 100);
         int amplifier = context.getIntParam("amplifier", Math.max(0, (int) value - 1));
 
@@ -137,13 +146,11 @@ public class CatalogEffect implements Effect {
             }
             switch (parts.operation()) {
                 case "DAMAGE_ADD", "TRUE_DAMAGE", "ARMOR_PIERCE", "CRIT_BOOST" -> damage(entity, Math.max(0, value), player);
-                case "DAMAGE_MULTIPLY" -> multiplyDamageEvent(context, value);
-                case "DAMAGE_REDUCE" -> reduceDamageEvent(context, value);
-                case "DAMAGE_CAP" -> capDamageEvent(context, value);
                 case "HEAL" -> heal(entity, value);
                 case "LIFESTEAL" -> heal(player, Math.max(0, value));
-                case "ABSORB", "SHIELD" -> entity.setAbsorptionAmount(Math.max(entity.getAbsorptionAmount(), value));
-                case "BLEED" -> damage(entity, Math.max(1, value), player);
+                case "ABSORB" -> entity.setAbsorptionAmount(Math.max(entity.getAbsorptionAmount(), value));
+                case "SHIELD" -> context.getPlugin().getEffectPipeline().getTimedEffects().shield(context, entity, value);
+                case "BLEED" -> context.getPlugin().getEffectPipeline().getTimedEffects().bleed(context, entity, Math.max(1, value));
                 case "POISON" -> potion(entity, "poison", duration, amplifier);
                 case "WITHER" -> potion(entity, "wither", duration, amplifier);
                 case "BURN" -> entity.setFireTicks(Math.max(entity.getFireTicks(), Math.max(1, duration)));
@@ -161,9 +168,8 @@ public class CatalogEffect implements Effect {
                 case "PUSH" -> pushAway(entity, player.getLocation(), value);
                 case "PULL" -> pullTo(entity, player.getLocation(), value);
                 case "KNOCKUP" -> entity.setVelocity(entity.getVelocity().setY(Math.max(value, 0.5D)));
-                case "TELEPORT", "BLINK" -> entity.teleport(offsetLocation(player.getLocation(), context));
+                case "TELEPORT", "BLINK" -> entity.teleportAsync(offsetLocation(player.getLocation(), context));
                 case "DASH", "GLIDE_BOOST" -> entity.setVelocity(player.getLocation().getDirection().normalize().multiply(Math.max(0.1D, value)));
-                case "HOMING" -> homeProjectile(context, entity);
                 case "ROOT", "STUN" -> potion(entity, "slowness", duration, Math.max(amplifier, 4));
                 case "SILENCE" -> entity.addScoreboardTag("fotia:silenced");
                 case "SLOW" -> potion(entity, "slowness", duration, amplifier);
@@ -172,302 +178,9 @@ public class CatalogEffect implements Effect {
                 case "SAFE_FALL" -> entity.setFallDistance(0);
                 case "SWAP_POSITION" -> swap(player, entity);
                 case "ROTATE" -> rotate(entity, value);
-                case "VORTEX" -> pullNearby(player.getLocation(), value, context.getDoubleParam("radius", 6.0D));
                 default -> {
                 }
             }
-        }
-    }
-
-    private static List<LivingEntity> resolveLivingTargets(String target, EffectContext context) {
-        TriggerContext trigger = context.getTriggerContext();
-        Player player = trigger.getPlayer();
-        LivingEntity primary = trigger.getTarget();
-        List<LivingEntity> result = new ArrayList<>();
-        switch (target) {
-            case "SELF" -> result.add(player);
-            case "TARGET", "PROJECTILE" -> {
-                if (primary != null) {
-                    result.add(primary);
-                } else if (player != null) {
-                    result.add(player);
-                }
-            }
-            case "NEARBY_ALLY", "NEARBY_ENEMY" -> {
-                if (player != null) {
-                    double radius = context.getDoubleParam("radius", 6.0D);
-                    for (Entity entity : player.getNearbyEntities(radius, radius, radius)) {
-                        if (entity instanceof LivingEntity living && !living.equals(player)) {
-                            if ("NEARBY_ALLY".equals(target) == (living instanceof Player)) {
-                                result.add(living);
-                            }
-                        }
-                    }
-                }
-            }
-            default -> {
-            }
-        }
-        return result;
-    }
-
-    private static void itemOperation(Parts parts, EffectContext context) {
-        Player player = context.getTriggerContext().getPlayer();
-        if (player == null) {
-            return;
-        }
-        if ("DROP".equals(parts.target()) && isDropPickupOperation(parts.operation())) {
-            handleDropPickup(context, player);
-            return;
-        }
-
-        List<ItemStack> items = resolveItems(parts.target(), context);
-        if (items.isEmpty()) {
-            return;
-        }
-        for (ItemStack item : items) {
-            if (item == null || item.getType().isAir()) {
-                continue;
-            }
-            switch (parts.operation()) {
-                case "REPAIR" -> damageItem(item, -context.getIntParam("amount", (int) amount(context, 1)));
-                case "DAMAGE" -> damageItem(item, context.getIntParam("amount", (int) amount(context, 1)));
-                case "DUPLICATE" -> player.getInventory().addItem(item.clone());
-                case "CONSUME" -> item.setAmount(Math.max(0, item.getAmount() - context.getIntParam("amount", 1)));
-                case "TRANSFORM" -> transform(item, context);
-                case "ADD_LORE" -> addLore(item, context.getExtraParam("lore", context.getExtraParam("text", "")));
-                case "SET_NAME" -> setName(item, context.getExtraParam("name", context.getExtraParam("text", "")));
-                case "SET_MODEL" -> setModel(item, context.getIntParam("model", context.getIntParam("custom-model-data", 0)));
-                case "ADD_ENCHANT" -> addEnchant(item, context);
-                case "REMOVE_ENCHANT" -> removeEnchant(item, context);
-                case "TRANSFER_ENCHANT" -> transferEnchant(player, item, context);
-                case "AUTO_SMELT" -> smelt(item);
-                case "AUTO_PICKUP", "TELEKINESIS" -> player.getInventory().addItem(item.clone());
-                case "MULTIPLY_DROPS" -> item.setAmount(Math.min(item.getMaxStackSize(), item.getAmount() * Math.max(1, context.getIntParam("multiplier", (int) amount(context, 2)))));
-                case "FILTER_DROPS" -> filterItem(item, context);
-                default -> {
-                }
-            }
-        }
-    }
-
-    private static boolean isDropPickupOperation(String operation) {
-        return "AUTO_PICKUP".equals(operation) || "TELEKINESIS".equals(operation);
-    }
-
-    private static void handleDropPickup(EffectContext context, Player player) {
-        Event event = context.getTriggerContext().getEvent();
-        if (event instanceof BlockBreakEvent blockBreakEvent) {
-            handleBlockBreakDropPickup(context, player, blockBreakEvent);
-            return;
-        }
-        if (event instanceof BlockDropItemEvent blockDropEvent) {
-            handleBlockItemDropPickup(player, blockDropEvent);
-            return;
-        }
-        if (event instanceof EntityDropItemEvent dropEvent) {
-            handleEntityDropPickup(player, dropEvent);
-            return;
-        }
-
-        List<ItemStack> items = resolveItems("DROP", context);
-        dropInventoryOverflow(player, items, player.getLocation());
-    }
-
-    private static void handleBlockBreakDropPickup(EffectContext context, Player player, BlockBreakEvent blockBreakEvent) {
-        if (!blockBreakEvent.isDropItems()) {
-            return;
-        }
-
-        ItemStack tool = context.getTriggerContext().getItem();
-        Collection<ItemStack> drops = blockBreakEvent.getBlock().getDrops(tool, player);
-        if (drops.isEmpty()) {
-            return;
-        }
-
-        blockBreakEvent.setDropItems(false);
-        Location location = blockBreakEvent.getBlock().getLocation().add(0.5, 0.5, 0.5);
-        dropInventoryOverflow(player, drops, location);
-    }
-
-    private static void handleBlockItemDropPickup(Player player, BlockDropItemEvent blockDropEvent) {
-        List<ItemStack> drops = new ArrayList<>();
-        for (Item itemEntity : blockDropEvent.getItems()) {
-            if (itemEntity == null) {
-                continue;
-            }
-            ItemStack stack = itemEntity.getItemStack();
-            if (stack != null && !stack.getType().isAir() && stack.getAmount() > 0) {
-                drops.add(stack.clone());
-            }
-            itemEntity.remove();
-        }
-        if (drops.isEmpty()) {
-            return;
-        }
-
-        if (blockDropEvent instanceof Cancellable cancellable) {
-            cancellable.setCancelled(true);
-        }
-        Location location = blockDropEvent.getBlock().getLocation().add(0.5, 0.5, 0.5);
-        dropInventoryOverflow(player, drops, location);
-    }
-
-    private static void handleEntityDropPickup(Player player, EntityDropItemEvent dropEvent) {
-        Item itemEntity = dropEvent.getItemDrop();
-        if (itemEntity == null) {
-            return;
-        }
-        ItemStack stack = itemEntity.getItemStack();
-        if (stack == null || stack.getType().isAir() || stack.getAmount() <= 0) {
-            return;
-        }
-
-        if (dropEvent instanceof Cancellable cancellable) {
-            cancellable.setCancelled(true);
-        }
-        Location location = itemEntity.getLocation();
-        dropEvent.getItemDrop().remove();
-        dropInventoryOverflow(player, List.of(stack.clone()), location);
-    }
-
-    private static void dropInventoryOverflow(Player player, Collection<ItemStack> items, Location location) {
-        if (items == null || items.isEmpty()) {
-            return;
-        }
-        Location dropLocation = location == null ? player.getLocation() : location;
-        World world = dropLocation.getWorld() == null ? player.getWorld() : dropLocation.getWorld();
-        for (ItemStack item : items) {
-            if (item == null || item.getType().isAir() || item.getAmount() <= 0) {
-                continue;
-            }
-            Map<Integer, ItemStack> overflow = player.getInventory().addItem(item.clone());
-            for (ItemStack remaining : overflow.values()) {
-                if (remaining != null && !remaining.getType().isAir() && remaining.getAmount() > 0) {
-                    world.dropItemNaturally(dropLocation, remaining);
-                }
-            }
-        }
-    }
-
-    private static List<ItemStack> resolveItems(String target, EffectContext context) {
-        Player player = context.getTriggerContext().getPlayer();
-        List<ItemStack> result = new ArrayList<>();
-        if (player == null) {
-            return result;
-        }
-        PlayerInventory inv = player.getInventory();
-        switch (target) {
-            case "HELD_ITEM", "TARGET_ITEM" -> result.add(inv.getItemInMainHand());
-            case "INVENTORY" -> {
-                for (ItemStack item : inv.getContents()) {
-                    if (item != null) {
-                        result.add(item);
-                    }
-                }
-            }
-            case "DROP" -> {
-                Event event = context.getTriggerContext().getEvent();
-                if (event instanceof EntityDropItemEvent dropEvent) {
-                    result.add(dropEvent.getItemDrop().getItemStack());
-                } else if (event instanceof BlockBreakEvent blockBreakEvent) {
-                    result.addAll(blockBreakEvent.getBlock().getDrops(inv.getItemInMainHand(), player));
-                } else {
-                    result.add(context.getTriggerContext().getItem());
-                }
-            }
-            default -> result.add(inv.getItemInMainHand());
-        }
-        return result;
-    }
-
-    private static void worldOperation(Parts parts, EffectContext context) {
-        List<Block> blocks = resolveBlocks(parts.target(), context);
-        Player player = context.getTriggerContext().getPlayer();
-        if (blocks.isEmpty() || player == null) {
-            return;
-        }
-        for (Block block : blocks) {
-            if (block == null) {
-                continue;
-            }
-            switch (parts.operation()) {
-                // 以玩家身份破坏: 触发 BlockBreakEvent 供保护插件否决, 并正确处理掉落与耐久
-                case "BREAK" -> player.breakBlock(block);
-                case "PLACE", "REPLACE" -> block.setType(material(context, "material", "block", Material.STONE));
-                case "AGE_CROP" -> ageCrop(block);
-                case "REPLANT" -> replant(block, context);
-                case "TILL" -> block.setType(Material.FARMLAND);
-                case "MELT" -> {
-                    if (block.getType() == Material.ICE || block.getType() == Material.PACKED_ICE || block.getType() == Material.BLUE_ICE) {
-                        block.setType(Material.WATER);
-                    }
-                }
-                case "FREEZE_WATER" -> {
-                    if (block.getType() == Material.WATER) {
-                        block.setType(Material.ICE);
-                    }
-                }
-                case "LIGHTNING" -> block.getWorld().strikeLightningEffect(block.getLocation().add(0.5, 0, 0.5));
-                case "EXPLOSION" -> block.getWorld().createExplosion(block.getLocation(), (float) context.getDoubleParam("power", (float) amount(context, 2)), false, context.getBooleanParam("break-blocks", false), player);
-                case "SHOCKWAVE" -> shockwave(block.getLocation(), amount(context, 1), context.getDoubleParam("radius", 4.0D), player);
-                default -> {
-                }
-            }
-        }
-    }
-
-    private static List<Block> resolveBlocks(String target, EffectContext context) {
-        Player player = context.getTriggerContext().getPlayer();
-        Block base = context.getTriggerContext().getEventBlock();
-        if (base == null && player != null) {
-            base = player.getTargetBlockExact(context.getIntParam("distance", 6));
-        }
-        if (base == null) {
-            return List.of();
-        }
-        int radius = Math.max(0, context.getIntParam("radius", "BLOCK".equals(target) ? 0 : 2));
-        List<Block> blocks = new ArrayList<>();
-        if ("BLOCK".equals(target)) {
-            blocks.add(base);
-            return blocks;
-        }
-        World world = base.getWorld();
-        int baseX = base.getX();
-        int baseY = base.getY();
-        int baseZ = base.getZ();
-        // 整数坐标直取方块, 避免半径立方体内的 Location 克隆分配
-        for (int x = -radius; x <= radius; x++) {
-            for (int y = -radius; y <= radius; y++) {
-                for (int z = -radius; z <= radius; z++) {
-                    if ("LINE".equals(target) && (x != 0 || z != 0)) {
-                        continue;
-                    }
-                    if ("SPHERE".equals(target) && x * x + y * y + z * z > radius * radius) {
-                        continue;
-                    }
-                    blocks.add(world.getBlockAt(baseX + x, baseY + y, baseZ + z));
-                }
-            }
-        }
-        return blocks;
-    }
-
-    private static double amount(EffectContext context, double fallback) {
-        String value = context.getConfigValue();
-        if (value == null || value.isEmpty()) {
-            value = context.getExtraParam("amount");
-        }
-        if (value == null || value.isEmpty()) {
-            value = context.getExtraParam("value");
-        }
-        if (value == null || value.isEmpty()) {
-            return fallback;
-        }
-        try {
-            return context.evaluateExpression(value);
-        } catch (Exception ignored) {
-            return fallback;
         }
     }
 
@@ -528,182 +241,17 @@ public class CatalogEffect implements Effect {
         return base.clone().add(base.getDirection().normalize().multiply(context.getDoubleParam("distance", 4.0D)));
     }
 
-    private static void homeProjectile(EffectContext context, LivingEntity target) {
-        Projectile projectile = projectile(context.getTriggerContext().getEvent());
-        if (projectile == null || target == null) {
-            return;
-        }
-        Vector vector = target.getEyeLocation().toVector().subtract(projectile.getLocation().toVector());
-        if (vector.lengthSquared() > 0) {
-            projectile.setVelocity(vector.normalize().multiply(Math.max(0.2D, amount(context, 1.5D))));
-        }
-    }
-
-    private static Projectile projectile(Event event) {
-        if (event instanceof ProjectileHitEvent projectileHitEvent) {
-            return projectileHitEvent.getEntity();
-        }
-        return null;
-    }
-
     private static void swap(Player player, LivingEntity entity) {
         Location playerLocation = player.getLocation();
         Location entityLocation = entity.getLocation();
-        player.teleport(entityLocation);
-        entity.teleport(playerLocation);
+        player.teleportAsync(entityLocation);
+        entity.teleportAsync(playerLocation);
     }
 
     private static void rotate(LivingEntity entity, double degrees) {
         Location location = entity.getLocation();
         location.setYaw(location.getYaw() + (float) degrees);
-        entity.teleport(location);
-    }
-
-    private static void pullNearby(Location center, double power, double radius) {
-        World world = center.getWorld();
-        if (world == null) {
-            return;
-        }
-        for (Entity entity : world.getNearbyEntities(center, radius, radius, radius)) {
-            if (entity instanceof LivingEntity living) {
-                pullTo(living, center, power);
-            }
-        }
-    }
-
-    private static void damageItem(ItemStack item, int delta) {
-        if (!(item.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable damageable)) {
-            return;
-        }
-        damageable.setDamage(Math.max(0, damageable.getDamage() + delta));
-        item.setItemMeta(damageable);
-    }
-
-    private static void transform(ItemStack item, EffectContext context) {
-        Material material = material(context, "material", "item", null);
-        if (material != null) {
-            item.setType(material);
-        }
-    }
-
-    private static void addLore(ItemStack item, String loreLine) {
-        if (loreLine == null || loreLine.isEmpty()) {
-            return;
-        }
-        ItemMeta meta = item.getItemMeta();
-        List<Component> lore = meta.lore() == null ? new ArrayList<>() : new ArrayList<>(meta.lore());
-        lore.add(component(loreLine));
-        meta.lore(lore);
-        item.setItemMeta(meta);
-    }
-
-    private static void setName(ItemStack item, String name) {
-        if (name == null || name.isEmpty()) {
-            return;
-        }
-        ItemMeta meta = item.getItemMeta();
-        meta.displayName(component(name));
-        item.setItemMeta(meta);
-    }
-
-    private static Component component(String text) {
-        return MINI_MESSAGE.deserialize(LegacyColorConverter.convert("<!i>" + text));
-    }
-
-    private static void setModel(ItemStack item, int model) {
-        ItemMeta meta = item.getItemMeta();
-        meta.setCustomModelData(model);
-        item.setItemMeta(meta);
-    }
-
-    private static void addEnchant(ItemStack item, EffectContext context) {
-        Enchantment enchantment = enchantment(context);
-        if (enchantment != null) {
-            item.addUnsafeEnchantment(enchantment, Math.max(1, context.getIntParam("level", 1)));
-        }
-    }
-
-    private static void removeEnchant(ItemStack item, EffectContext context) {
-        Enchantment enchantment = enchantment(context);
-        if (enchantment != null) {
-            item.removeEnchantment(enchantment);
-        }
-    }
-
-    private static Enchantment enchantment(EffectContext context) {
-        String name = context.getExtraParam("enchant", context.getExtraParam("enchantment", ""));
-        NamespacedKey key = name.contains(":") ? NamespacedKey.fromString(name.toLowerCase(Locale.ROOT))
-                : NamespacedKey.minecraft(name.toLowerCase(Locale.ROOT));
-        return key == null ? null : Registry.ENCHANTMENT.get(key);
-    }
-
-    private static void transferEnchant(Player player, ItemStack source, EffectContext context) {
-        Enchantment enchantment = enchantment(context);
-        if (enchantment == null || !source.containsEnchantment(enchantment)) {
-            return;
-        }
-        source.removeEnchantment(enchantment);
-        player.getInventory().getItemInOffHand().addUnsafeEnchantment(enchantment, Math.max(1, context.getIntParam("level", 1)));
-    }
-
-    private static void smelt(ItemStack item) {
-        Material result = switch (item.getType()) {
-            case RAW_IRON -> Material.IRON_INGOT;
-            case RAW_GOLD -> Material.GOLD_INGOT;
-            case RAW_COPPER -> Material.COPPER_INGOT;
-            case COBBLESTONE -> Material.STONE;
-            case SAND -> Material.GLASS;
-            default -> null;
-        };
-        if (result != null) {
-            item.setType(result);
-        }
-    }
-
-    private static void filterItem(ItemStack item, EffectContext context) {
-        Material allowed = material(context, "material", "item", null);
-        if (allowed != null && item.getType() != allowed) {
-            item.setAmount(0);
-        }
-    }
-
-    private static void ageCrop(Block block) {
-        BlockData data = block.getBlockData();
-        if (data instanceof Ageable ageable) {
-            ageable.setAge(ageable.getMaximumAge());
-            block.setBlockData(ageable);
-        }
-    }
-
-    private static void replant(Block block, EffectContext context) {
-        Material material = material(context, "material", "block", block.getType());
-        block.setType(material);
-    }
-
-    private static void shockwave(Location location, double power, double radius, Entity source) {
-        World world = location.getWorld();
-        if (world == null) {
-            return;
-        }
-        world.spawnParticle(Particle.EXPLOSION, location, 1);
-        for (Entity entity : world.getNearbyEntities(location, radius, radius, radius)) {
-            if (entity instanceof LivingEntity living && !entity.equals(source)) {
-                pushAway(living, location, power);
-                living.damage(Math.max(0.5D, power), source);
-            }
-        }
-    }
-
-    private static Material material(EffectContext context, String primary, String secondary, Material fallback) {
-        String raw = context.getExtraParam(primary, context.getExtraParam(secondary, ""));
-        if (raw == null || raw.isEmpty()) {
-            return fallback;
-        }
-        try {
-            return Material.valueOf(raw.toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException ignored) {
-            return fallback;
-        }
+        entity.teleportAsync(location);
     }
 
     private record Parts(String target, String operation) {

@@ -28,7 +28,7 @@ explosive_arrow:
 homing_arrow:
   name: "Homing Arrow"
   description:
-    - "Arrows automatically track the nearest enemy"
+    - "화살이 전방에 보이는 몬스터나 상대 플레이어를 추적할 수 있습니다."
 
 frost_shield:
   name: "Frost Shield"
@@ -38,7 +38,7 @@ frost_shield:
 thorn_nova:
   name: "Thorn Nova"
   description:
-    - "Reflect damage to nearby enemies when hit"
+    - "근처에 다른 플레이어가 둘 이상이면 피격 시 폭발로 반격할 수 있습니다."
 
 vitality_spring:
   name: "Vitality Spring"
@@ -180,7 +180,7 @@ flare_shot:
 frost_arrow:
   name: "Frost Arrow"
   description:
-    - "Projectile hits have a chance to slow the target."
+    - "화살 명중 시 대상을 느리게 하고 추가 피해를 줄 수 있습니다."
 
 storm_bolt:
   name: "Storm Bolt"
@@ -395,7 +395,7 @@ timber_surge:
 crop_blessing:
   name: "Crop Blessing"
   description:
-    - "Harvesting crops has a chance to grant extra drops."
+    - "열매 등을 오른쪽 클릭으로 수확하면 추가 아이템을 얻을 수 있습니다."
 
 stone_eater:
   name: "Stone Eater"
@@ -455,7 +455,7 @@ silk_heat:
 gardener_grace:
   name: "Gardener Grace"
   description:
-    - "Using bone meal has a chance to improve the harvest."
+    - "뼛가루를 사용하면 작물이 추가로 성장할 수 있습니다."
 
 excavator_rhythm:
   name: "Excavator Rhythm"

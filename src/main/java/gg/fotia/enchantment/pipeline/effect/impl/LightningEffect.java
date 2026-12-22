@@ -1,10 +1,8 @@
 package gg.fotia.enchantment.pipeline.effect.impl;
 
 import gg.fotia.enchantment.pipeline.effect.Effect;
+import gg.fotia.enchantment.pipeline.effect.TargetSelector;
 import gg.fotia.enchantment.pipeline.effect.EffectContext;
-import org.bukkit.Location;
-import org.bukkit.World;
-import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.LivingEntity;
 
 /**
@@ -21,21 +19,12 @@ public class LightningEffect implements Effect {
 
     @Override
     public void execute(EffectContext context) {
-        LivingEntity target = context.getTriggerContext().getTarget();
-        if (target == null) return;
-
-        Location location = target.getLocation();
-        World world = location.getWorld();
-        if (world == null) return;
-
-        LightningStrike strike = world.strikeLightning(location);
-
-        double extraDamage = context.getDoubleParam("damage", 0);
-        if (extraDamage > 0 && !target.isDead()) {
-            double newHealth = Math.max(0, target.getHealth() - extraDamage);
-            target.setHealth(newHealth);
+        double damage = context.getDoubleParam("damage", 0);
+        double falloff = Math.clamp(context.getDoubleParam("chain-falloff", 1), 0, 1);
+        for (LivingEntity target : TargetSelector.chain(context, context.getTriggerContext().getTarget())) {
+            target.getWorld().strikeLightning(target.getLocation());
+            if (damage > 0 && !target.isDead()) target.setHealth(Math.max(0, target.getHealth() - damage));
+            damage *= falloff;
         }
-        // 引用 strike 防止 IDE 警告
-        if (strike == null) return;
     }
 }

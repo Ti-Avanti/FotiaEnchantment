@@ -81,12 +81,10 @@ public final class NaturalOreTracker implements Listener {
         // 预展开全部材质, 运行期判定不再做字符串模式匹配
         EnumSet<Material> tracked = EnumSet.noneOf(Material.class);
         for (Material material : Material.values()) {
-            if (!material.isBlock()) {
-                continue;
-            }
             String name = material.name();
+            if (name.startsWith("LEGACY_")) continue;
             for (MaterialPattern pattern : patterns) {
-                if (pattern.matches(name)) {
+                if (pattern.matches(name) && material.isBlock()) {
                     tracked.add(material);
                     break;
                 }

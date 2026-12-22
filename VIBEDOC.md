@@ -1,19 +1,19 @@
-# FotiaEnchantment v1.1.20 · 附魔配置与 AI 写作指南
+# FotiaEnchantment · 附魔配置与 AI 写作指南（v1.2.0）
 
-本指南可独立使用。先选事件，再确认事件能提供所需的目标、方块和数值，最后按动作表填写参数。下列 ID 与 v1.1.20 注册表一致。集成条件、事件限制和需要外部调用的入口已在对应章节标明。
+先选事件，确认它提供的目标、方块和数值，再按动作表填写参数。本指南涵盖 162 个触发器、156 个条件和 292 个动作。从旧版升级时，请先安装 v1.2.0 的 JAR，再使用新参数。
 
-[3×3×3 范围挖掘](#mining) · [配置字段](#schema) · [冷却与公式](#rules) · [触发器 162](#triggers) · [条件 155](#conditions) · [直接效果 21](#direct) · [组合效果 270](#combined) · [语言与占位符](#lore) · [完整模板](#templates) · [原版覆盖](#vanilla) · [排错与检查](#checks)
+[3×3×3 范围挖掘](#mining) · [配置字段](#schema) · [冷却与公式](#rules) · [触发器 162](#triggers) · [条件 156](#conditions) · [直接效果 22](#direct) · [组合效果 270](#combined) · [语言与占位符](#lore) · [完整模板](#templates) · [原版覆盖](#vanilla) · [排错与检查](#checks)
 
 **生成结果** 每个新附魔默认交付一个独立附魔文件和两条语言配置。路径相对于 `plugins/FotiaEnchantment/`，在源码中对应 `src/main/resources/`。给出文件路径和可复制的 YAML。已有语言文件只合并对应 ID，保留其他条目。只在用户要求时改动其他配置或代码。
 
 <a id="mining"></a>
 ## 一次挖掘 3×3×3
 
-挖方块用 `MINE_BLOCK`，在 `actions` 下写 `AREA_BREAK` 和 `radius: 1`。中心是本次破坏事件的方块，X、Y、Z 三轴都取中心前后各一格。范围包含中心，最多尝试 27 个位置。玩家面向不改变中心，挖墙时靠玩家的一层可能原本就是空气。
+在 `MINE_BLOCK` 下使用 `AREA_BREAK` 和 `radius: 1`。原版负责中心方块，插件在破坏成功后从下一 tick 起处理周围最多 26 格。立方体沿 X、Y、Z 各扩一格，挖墙时靠玩家的一层可能已经是空气。
 
 ### 完整工具附魔
 
-这个示例每次挖掘都会尝试范围破坏。确实需要时再开启附魔台和交易等获取方式。`anvil: true` 允许通过铁砧应用。文件为 `enchantments/tools/quarry_cube.yml`。
+下面的镐只在挖石头、深板岩或矿石时发动。即使中心符合条件，周围每格也必须通过动作自己的过滤。`anvil: true` 允许用铁砧应用。文件为 `enchantments/tools/quarry_cube.yml`。
 
 ```yaml
 id: quarry_cube
@@ -34,10 +34,19 @@ codex-pools: {}
 effects:
   - trigger: MINE_BLOCK
     cooldown: 0
-    conditions: []
+    conditions:
+      - type: event_block_is
+        blocks: [STONE, DEEPSLATE, "*_ORE"]
     actions:
       - type: AREA_BREAK
+        shape: CUBE
         radius: 1
+        allowed-blocks: [STONE, DEEPSLATE, "*_ORE"]
+        excluded-blocks: [DEEPSLATE_DIAMOND_ORE]
+        excluded-block-groups: [CONTAINERS, SHULKER_BOX]
+        same-material: false
+        require-correct-tool: true
+        max-blocks: 26
 ```
 
 `lang/zh_cn/enchantments.yml`
@@ -46,7 +55,7 @@ effects:
 quarry_cube:
   name: "方域采掘"
   description:
-    - "挖掘时尝试破坏以目标方块为中心的 3×3×3 区域。"
+    - "挖掘石头、深板岩或矿石时，连带开采 3×3×3 内符合过滤条件的方块，跳过周围的深层钻石矿石。"
 ```
 
 `lang/en_us/enchantments.yml`
@@ -55,7 +64,7 @@ quarry_cube:
 quarry_cube:
   name: "Quarry Cube"
   description:
-    - "Try to mine a 3×3×3 cube centered on the block you break."
+    - "Mining stone, deepslate or ores also mines eligible blocks in a 3×3×3 cube, sparing nearby deepslate diamond ore."
 ```
 
 **应用到镐子** 保存配置和语言条目，执行 `/fe reload` 并等待重载成功。拥有 `fotia.enchantment.enchant` 权限的玩家主手拿一把适用的镐，执行 `/fe enchant quarry_cube 1`。管理员也可以用 `/fe give <玩家名> quarry_cube 1` 给在线玩家的主手物品附魔，需要 `fotia.enchantment.give` 权限。两个命令都会检查物品和附魔限制。
@@ -64,26 +73,31 @@ quarry_cube:
 
 | 动作 | 半径为 1 时的选择 | 省略半径时 |
 | --- | --- | --- |
-| `BLOCK_BREAK` | 仅中心 1 格，忽略半径 | 只选中心 |
-| `AREA_BREAK` | 3×3×3 立方体，27 个位置 | 半径 2，5×5×5，共 125 个位置 |
+| `BLOCK_BREAK` | 仅中心，中心已破坏时跳过 | 只选中心 |
+| `AREA_BREAK` | `CUBE` 立方体 27 格，`PLANE` 平面 9 格，`TUNNEL` 每层 9 格 | 半径 2，默认形状 `CUBE` |
 | `SPHERE_BREAK` | 中心加六个正交邻格，共 7 个位置 | 半径 2，33 个位置 |
 | `LINE_BREAK` | 沿世界 Y 轴上下各一格和中心，共 3 个位置 | 半径 2，竖直 5 格 |
 | `VEIN_MINE` | 按同材质邻接关系继续搜索，使用 `max-blocks` | 最多额外破坏 16 格 |
 
-- `AREA` 边长为 `2 × radius + 1`。`radius` 取整数，负值按 0 处理。每个位置都要处理，半径 3 就有 343 个位置。范围内可混合材质，空气、保护取消、工具状态会影响结果。没有朝前偏移、长宽高分设、自动排除容器、按面挖掘或统一只扣一次耐久的参数。
-- 方块破坏动作按玩家身份尝试每一格。选区包含原事件方块，代码未单独跳过它。保护插件可否决额外破坏，掉落和耐久也可能逐格处理。相同玩家和触发器的同步重入会被拦截，其他触发器仍可能响应。避免同时配置多条范围挖掘或连锁规则。
-- 常规事件会查双手及护甲。想限定主手材质时可加 `mainhand_is`，它只比较具体材质，不能证明附魔一定来自主手。`standing_on_block` 检查脚下，`looking_at_block` 检查视线。它们都不能逐格过滤 `AREA_BREAK` 的选区。
+- `AREA_*` 的边长为 `2 × radius + 1`。`PLANE` 垂直于玩家朝向，`TUNNEL` 从中心所在平面沿朝向延伸 `depth` 层，默认层数等于边长。俯仰角绝对值大于 45° 时沿竖直方向，否则取水平朝向。半径 1、深度 4 的隧道最多覆盖 36 格。
+- `event_block_is.blocks` 只看此次事件的方块。`standing_on_block` 看脚下，`looking_at_block` 看视线。`allowed-blocks` 与 `allowed-block-groups` 取并集，均省略时不限。`excluded-blocks` 和 `excluded-block-groups` 优先。材质可写完整名、前缀 `"OAK_*"` 或后缀 `"*_ORE"`，通配符只能在一端。组名可用 `ORES`（含远古残骸）、`LOGS`（含木头、菌柄与菌核）、`CROPS`、`CONTAINERS`、`SHULKER_BOX`（所有颜色）。过滤同样适用于替换、补种和掉落动作。
+- `same-material` 只选与中心同材质的方块，矿脉默认开启，其他动作默认关闭。`require-correct-tool` 默认关闭，开启后检查主手工具能否正确采集，需要时核对工具等级，徒手可采的方块要求工具能加速挖掘。`durability-reserve` 默认为 0，剩余耐久达到保留值时停止额外操作。换工具、切换槽位、跨世界或重载会中止任务。
+- `max-blocks` 限制每次动作的成功数。破坏事件中的中心不计入额外破坏数。每格独立检查高度、已加载区块、当前区域、世界边界及已接入的 WorldGuard 保护。破坏走玩家流程，逐格计算掉落与耐久，受保护格会被跳过。额外破坏不会递归展开范围动作，掉落动作仍可响应。
+- 全局上限在 `config.yml` 的 `mining.range`。默认 `max-radius: 8`、`max-depth: 32`、`max-blocks: 512`。每个任务每 tick 最多成功处理 `blocks-per-tick: 32` 格，扫描 `checks-per-tick: 512` 个位置，超出部分延后。常规事件检查双手与护甲，`mainhand_is` 只判断主手材质。
+- 挖掘和补种会先为每批方块预留动作额度。剩余额度不足时最多连续等待 `max-wait-ticks: 20` 个 tick，设为 0 则立即停止。请确保 `performance.max-effects-per-tick` 足以执行一格方块的全部动作，包括掉落与耐久事件。
 
-**潜行改为单格** 把上例同一效果块的 `conditions: []` 整段替换为下列条件。潜行时只跳过额外动作，原挖掘仍由游戏处理。同步调整两条描述。
+**潜行单挖** 保留上面的方块条件，追加以下 `none_of` 条件。潜行只会关闭额外动作。
 
 ```yaml
 conditions:
+  - type: event_block_is
+    blocks: [STONE, DEEPSLATE, "*_ORE"]
   - type: none_of
     conditions:
       - type: is_sneaking
 ```
 
-**矿脉连锁** 只挖同类矿石时，用以下效果替换原 `effects`。对角相邻也可连接，搜索允许越过最初的 3×3×3 边界。
+**矿脉与原木** 下面的 `MINE_ORE` 沿 26 邻域搜索，允许对角连接，仅沿成功破坏的位置扩展。改用 `MINE_BLOCK` 和 `allowed-block-groups: [LOGS]` 可连锁砍树。跨材质连锁必须设置 `same-material: false` 和明确的白名单。
 
 ```yaml
 effects:
@@ -91,15 +105,19 @@ effects:
     cooldown: 20
     actions:
       - type: VEIN_MINE
+        allowed-block-groups: [ORES]
+        same-material: true
+        skip-player-placed: true
+        durability-reserve: 2
         max-blocks: "{level} * 4 + 2"
 ```
 
 ### 掉落与自动拾取
 
-- `BLOCK_ITEM_DROP` 携带实际掉落实体。可按顺序使用 `SMELT`、`BONUS_DROP` 和 `DROP_TELEKINESIS`。拾取放在最后，背包放不下的部分落回地面。`DROP_AUTO_PICKUP` 和 `DROP_TELEKINESIS` 只需选其一。
-- `MINE_BLOCK`、`MINE_ORE` 等方块破坏事件也支持这些直接掉落动作和收集。它们会检查是否允许掉落，可能关闭后续原版掉落并自行生成或收取。此时后面的处理器可能拿不到掉落。不要在破坏和掉落两个阶段重复处理同一批物品。
+- `BLOCK_ITEM_DROP` 携带实际掉落实体。按顺序执行 `SMELT`、`BONUS_DROP`、`DROP_TELEKINESIS` 时，后一步看到前一步的结果。`allowed-items` 和 `excluded-items` 过滤当前物品，方块过滤看原方块。收集放最后，`DROP_AUTO_PICKUP` 与 `DROP_TELEKINESIS` 任选一个。`overflow: DROP` 将装不下的部分留在原处，`PLAYER` 移至玩家脚边。
+- `MINE_BLOCK` 等破坏事件先登记操作，等真实掉落出现再执行。被取消、禁用掉落或没有产出的破坏不会生成额外物品。避免在破坏和掉落阶段重复配置。`HARVEST` 直接处理右键收获列表，例如甜浆果。常规击杀可处理死亡掉落，玩家死亡物品除外。
 - `BONUS_DROP` 优先用 `multiplier`。省略时按 `1 + max(0, value)` 计算。`value: 1` 是双倍，`multiplier: 1` 保持原数。倍率不高于 1 时跳过该动作。结果向上取整，每堆不超过最大堆叠。排除项按原方块材质判断，`excluded-block-groups: [SHULKER_BOX]` 包含所有颜色。排除只阻止倍增，不阻止挖掘或后续收集。
-- `config.yml` 中 `mining.natural-ore-protection.enabled` 默认开启。已标记的玩家放置矿石会跳过 `MINE_ORE`、`BLOCK_ITEM_DROP` 和 `BONUS_DROP`。`tracked-materials` 默认包含 `"*_ORE"` 和 `ANCIENT_DEBRIS`。此保护不会限制整个 `MINE_BLOCK` 选区。
+- `config.yml` 的 `mining.natural-ore-protection.enabled` 默认开启。标记的玩家放置矿石会跳过 `MINE_ORE`、`BLOCK_ITEM_DROP` 和 `BONUS_DROP`。默认记录 `"*_ORE"` 和 `ANCIENT_DEBRIS`。给范围动作加 `skip-player-placed: true` 才会按此记录跳过已标记的位置，未记录的普通石头仍可被破坏。
 
 ```yaml
 effects:
@@ -109,18 +127,21 @@ effects:
         value: 15
     actions:
       - type: SMELT
+        recipes: {COBBLESTONE: SMOOTH_STONE}
       - type: BONUS_DROP
         multiplier: 2
         excluded-blocks: [ANCIENT_DEBRIS]
         excluded-block-groups: [SHULKER_BOX]
       - type: DROP_TELEKINESIS
+        allowed-items: [SMOOTH_STONE, "*_INGOT"]
+        overflow: DROP
 ```
 
-这个示例让整组动作共享 15% 概率。只想让倍增受概率限制时，给倍增单独写一个效果块，并考虑收集动作的先后顺序。
+本例整组共享 15% 概率。只想限制倍增时，把 `conditions` 移到 `BONUS_DROP` 动作内，熔炼和拾取仍按顺序执行。
 
-**倍增排除项** 同一用途选择一种写法即可。`excluded-blocks` 也接受 `exclude-blocks`、`excluded-materials` 和 `exclude-materials`。`excluded-block-groups` 也接受 `exclude-block-groups`、`excluded-groups` 和 `exclude-groups`。目前支持的组是潜影盒，名称可写 `SHULKER_BOX`、`SHULKER` 或 `SHULKER_BOXES`。
+**过滤别名** `excluded-blocks` 也接受 `exclude-blocks`、`excluded-materials`、`exclude-materials`。`excluded-block-groups` 也接受 `exclude-block-groups`、`excluded-groups`、`exclude-groups`。`SHULKER_BOX` 也可写作 `SHULKER` 或 `SHULKER_BOXES`。
 
-**直接动作 `SMELT` 的转换表** 按掉落物品材质匹配。未列出的物品保持原样。物品组合中的 `AUTO_SMELT` 只支持其中一部分。
+**熔炼映射** `SMELT` 和 `*_AUTO_SMELT` 共用下表。`recipes` 按输入材质新增或覆盖单条映射，未匹配的物品保持原样。转换保留数量，若超出目标物品的单堆上限则跳过。
 
 | 掉落物 | 结果 |
 | --- | --- |
@@ -191,22 +212,48 @@ effects:
         at: TARGET
 ```
 
-1. 每个效果块选一个触发器。`conditions` 省略或写 `[]` 即无额外条件。同一层的条件需要全部满足，任一失败会跳过整组动作。概率用 `type: chance`。不要把 `chance` 写在效果块根级或把 `conditions` 写入单个动作。
-2. 动作按列表顺序执行。参数紧跟 `type`，和 `value` 同级。`extra-params` 不会展开。希望分别判定概率或冷却时，为每组写独立效果块。一个事件可能同时匹配多个触发器。
-3. `cooldown` 默认为 0，按玩家、附魔 ID 和效果块序号计时。优先取 `cooldown-levels` 中当前等级的精确值，其次将 `cooldown-formula` 的结果四舍五入到非负 tick，最后回退固定值。示例中等级 1、2、3 分别为 100、80、60 tick。冷却中的效果块直接跳过，动作返回后即可能记入冷却，即使缺少目标没有产生可见结果。
-4. 常规事件扫描主手、副手和四个护甲槽。`HOLD` 仅检查主手，`WEAR` 按护甲槽检查。`item_*` 条件通常看事件提供的物品，和携带附魔的槽位可能不同。启用 WorldGuard 时会先按玩家位置检查 `fotia-enchant-deny`。操作目标方块的保护仍取决于具体动作和保护插件。
-5. 高频效果建议限制作用范围并按需设置冷却。`config.yml` 中 `performance.max-effects-per-tick` 预算按动作计，默认每 tick 最多 50 个动作，剩余预算不足时跳过整组。单个动作仍可能处理许多方块。名义上 20 tick 为 1 秒，2 生命点为 1 颗心。
+1. 每个效果块一个触发器。块级 `conditions` 只判定一次，失败时跳过整组。动作内的 `conditions` 只限制这一项。省略或写 `[]` 表示不限，同一列表内的条件须全部满足。概率用 `type: chance`。
+2. 所有动作条件先判定，再按列表顺序执行通过的动作。参数和 `type` 同级。需要不同冷却时拆分效果块，需要等级解锁时使用 `expression_true`，例如 `"{level} >= 2"`。
+3. `cooldown` 默认 0，按玩家、附魔 ID 和效果块序号计时。优先取 `cooldown-levels` 精确值，再取 `cooldown-formula` 四舍五入的非负 tick，最后用固定值。示例中 1、2、3 级分别为 100、80、60 tick。`cooldown-group` 让同一玩家不同效果块或附魔共享冷却，由先执行的块设置时长。全部动作被条件拦截或主动跳过时不计冷却。已提交的分批任务按提交时计。
+4. 常规事件扫描双手和护甲。`HOLD` 仅检查主手，`WEAR` 按护甲槽检查。`item_*` 判断事件物品，可能与附魔来源不同。已接入 WorldGuard 时会检查玩家所在位置的 `fotia-enchant-deny`，范围操作还会逐格检查。
+5. `config.yml` 的 `performance.max-effects-per-tick` 默认 50，按通过条件的动作数预留。预算不足时跳过整组。范围动作另受 `mining.range` 限制。通常 20 tick 为 1 秒，2 生命点为 1 颗心。
 
-### 参考内置配置时的注意事项
+### 主动技能、换装与内置配置
 
-以下是 v1.1.20 随附配置中容易照抄出错的写法。加载器会检查 ID，无法保证每个参数和所选事件匹配。
+`INTERACT_BLOCK` 的 `interaction` 默认为 `BLOCK`。`AIR` 只接受主手持物右键空气，`BOTH` 同时接受两类交互。`CHANGE_ARMOR` 的 `armor-change` 默认为 `ANY`，沿用常规装备扫描。`EQUIP` 只检查穿上的物品，`UNEQUIP` 只检查脱下的物品。更换时可依次匹配旧装备与新装备。
+
+示例中右键空气获得临时护盾，二级起额外净化。潜行释放的加速与护盾共用 100 tick 冷却。
+
+```yaml
+effects:
+  - trigger: INTERACT_BLOCK
+    interaction: AIR
+    cooldown-group: ward
+    cooldown: 100
+    actions:
+      - {type: SELF_SHIELD, value: "2 * {level}", cap: 8, duration: 60}
+      - type: REMOVE_POTION
+        potions: [POISON, SLOWNESS]
+        conditions:
+          - {type: expression_true, expression: "{level} >= 2"}
+  - trigger: SNEAK_START
+    cooldown-group: ward
+    cooldown: 100
+    actions:
+      - {type: ADD_POTION_SELF, potion: SPEED, duration: 60, amplifier: 0}
+```
+
+夜行者和作物祝福直接受益于时间判断和收获逻辑的修复，无需修改 YAML。下表其余七个附魔仅在 `effects` 整个列表与旧版默认值完全匹配时，才在内存中加载修正后的效果。插件会保留磁盘上的原文件。若校验指出自定义写法不兼容，请按下表调整。
 
 | 参考文件 | 实际行为与推荐写法 |
 | --- | --- |
-| `armor/thorn_nova.yml` | `players_nearby` 只统计其他玩家，读取 `radius`、`min` 和 `max`。`min-count: 2` 被忽略。要限制至少两名其他玩家，写 `min: 2`。这里的 `TRUE_DAMAGE` 只作用于当前生物目标。 |
-| `universal/night_runner.yml` | `time` 仅将 `day` 判为白天。其他非空值均按夜间 12300–23849 判定。`"13000-23000"` 不会解析为自定义时间段，建议明确写 `night`。 |
-| `ranged/frost_arrow.yml`、`ranged/piercing_gust.yml` | `PROJECTILE_HIT_ENTITY` 提供命中事件，直接动作 `DAMAGE_ADD` 在这里不改伤。若要修改箭伤，按武器选 `BOW_ATTACK` 或 `CROSSBOW_ATTACK`，注意事件执行阶段。命中时的药水、击退等动作可单独保留。 |
-| `universal/xp_boost.yml` | `GAIN_XP` 提供经验变化事件。`DAMAGE_MULTIPLY` 要求伤害事件，无法倍增经验。当前直接效果和组合效果均无经验倍率动作。 |
+| `armor/thorn_nova.yml` | `players_nearby` 用 `min: 2` 要求至少两名其他玩家。`TRUE_DAMAGE` 作用于当前生物目标。 |
+| `universal/night_runner.yml` | `time` 解析含首尾的时间段，包括跨午夜的 `"23000-1000"`。 |
+| `ranged/frost_arrow.yml`、`ranged/piercing_gust.yml` | 按弓、弩实际伤害事件分别处理加伤。贯风按远离射手的方向击退。 |
+| `universal/xp_boost.yml` | `GAIN_XP` 用 `XP_MULTIPLY`，每级增加 25%。 |
+| `ranged/homing_arrow.yml` | 发射时开始持续追踪前方符合条件的目标，每 tick 修正一次方向，转向系数 0.68。 |
+| `tools/crop_blessing.yml`、`tools/gardener_grace.yml` | 前者倍增 `HARVEST` 的真实收获，后者通过 `BLOCK_AGE_CROP` 增加施肥生长阶段。 |
+| `tools/quarry_echo.yml` | `event_block_is` 匹配本次挖掘的方块。 |
 
 ### 数值和判断
 
@@ -251,10 +298,10 @@ effects:
 ```
 
 - “目标”指触发器能否提供生物目标。标为“可有”时仍需考虑非生物或已死亡的目标。需要活体时优先选合适的受击或攻击事件，再加 `target_exists` 检查是否有目标。击杀目标往往已经死亡。
-- 调整本次伤害或取消事件时，优先用 `MELEE_ATTACK` 或 `TAKE_DAMAGE`。许多细分伤害触发器在 MONITOR 阶段观察事件，适合做提示或附加效果。`TAKE_DAMAGE` 不提供攻击者，反伤动作 `THORNS` 直接读取事件的伤害来源。
+- `MELEE_ATTACK` 与 `TAKE_DAMAGE` 的优先级为 `HIGHEST`。`TAKE_DAMAGE` 不提供攻击者，`THORNS` 直接读取事件伤害来源。
 - `DODGE`、`BUY_ITEM` 和 `SELL_ITEM` 作为触发器需要主动调用。安装本插件本身不会自动为它们提供闪避、商店买卖事件。同名的 `DODGE`、`HEAL` 和 `SMELT` 在 `actions` 中有独立含义。
 - “物品”是 `item_*` 条件可读的上下文物品。箭头表示前者缺失时取后者。它和扫描附魔的装备槽分开处理。首列可直接作为效果块的 `trigger` 字段，创建列表时在前面加短横线和空格。
-- `MELEE_ATTACK` 和 `TAKE_DAMAGE` 的事件优先级为 `HIGHEST`。弓弩伤害等许多事件在 `MONITOR` 阶段运行，此时修改伤害可能与其他插件冲突。表中触发器与效果的搭配表示能提供相应数据，请同时核对目标服务器的事件处理顺序。
+- `BOW_ATTACK` 与 `CROSSBOW_ATTACK` 在 `HIGH` 阶段修改伤害，使用箭记录的发射武器。玩家射出后切换物品不会把新武器的附魔加到旧箭上。`PROJECTILE_HIT_ENTITY` 提供命中信息，只有伤害事件能修改本次伤害。
 
 ### 近战与远程
 
@@ -266,8 +313,8 @@ effects:
 | `trigger: MELEE_ATTACK_WHILE_AIRBORNE` | 脚下没有支撑时近战 | `EntityDamageByEntityEvent` | 可有 | 主手 | 最终伤害 / 下落距离 |
 | `trigger: MELEE_ATTACK_SWEEP` | 每次横扫伤害 | `EntityDamageByEntityEvent` | 可有 | 主手 | 最终伤害 / 附近生物数 |
 | `trigger: MELEE_ATTACK_COMBO` | 连续近战同一目标，超过 3 秒或换目标从 1 重计 | `EntityDamageByEntityEvent` | 可有 | 主手 | 最终伤害 / 连击数 |
-| `trigger: BOW_ATTACK` | 箭类弹射物造成伤害时玩家手中有弓 | `EntityDamageByEntityEvent` | 可有 | 手中对应武器 | 最终伤害 / 射手与箭的距离 |
-| `trigger: CROSSBOW_ATTACK` | 箭类弹射物造成伤害时玩家手中有弩 | `EntityDamageByEntityEvent` | 可有 | 手中对应武器 | 最终伤害 / 射手与箭的距离 |
+| `trigger: BOW_ATTACK` | 弓箭造成伤害 | `EntityDamageByEntityEvent` | 有 | 发射弓 | 最终伤害 / 射手与箭的距离 |
+| `trigger: CROSSBOW_ATTACK` | 弩箭造成伤害 | `EntityDamageByEntityEvent` | 有 | 发射弩 | 最终伤害 / 射手与箭的距离 |
 | `trigger: TRIDENT_ATTACK` | 投掷的三叉戟造成伤害 | `EntityDamageByEntityEvent` | 可有 | 三叉戟 | 最终伤害 / 与三叉戟的距离 |
 | `trigger: BOW_SHOOT` | 射出弓箭 | `EntityShootBowEvent` | — | 发射武器 | 拉弓力度 / 0 |
 | `trigger: CROSSBOW_SHOOT` | 发射弩箭 | `EntityShootBowEvent` | — | 发射武器 | 1 / 0 |
@@ -331,13 +378,13 @@ effects:
 | `trigger: BLOCK_ITEM_DROP` | 方块生成掉落实体，受自然矿保护限制 | `BlockDropItemEvent` | — | 主手 | 掉落实体数 / 0 |
 | `trigger: PLACE_BLOCK` | 放置方块 | `BlockPlaceEvent` | — | 事件物品 | 1 / 0 |
 | `trigger: BREAK_SPAWNER` | 破坏刷怪笼 | `BlockBreakEvent` | — | 主手 | 1 / 0 |
-| `trigger: INTERACT_BLOCK` | 右键方块 | `PlayerInteractEvent` | — | 事件物品 | 1 / 0 |
+| `trigger: INTERACT_BLOCK` | 右键方块，`interaction` 可选 BLOCK、AIR 或 BOTH | `PlayerInteractEvent` | — | 事件物品 | 1 / 0 |
 
 ### 种植与养殖
 
 | 触发器 YAML | 触发场景 | 事件来源 | 目标 | 物品 | `{value}` / `{alt_value}` |
 | --- | --- | --- | --- | --- | --- |
-| `trigger: HARVEST` | 右键收获事件，例如采浆果 | `PlayerHarvestBlockEvent` | — | 主手 | 1 / 0 |
+| `trigger: HARVEST` | 右键收获，提供实际收获物列表 | `PlayerHarvestBlockEvent` | — | 主手 | 1 / 0 |
 | `trigger: HARVEST_TREE` | 破坏名称含 _LOG、_STEM、_WOOD 或 _HYPHAE 的方块 | `BlockBreakEvent` | — | 主手 | 1 / 0 |
 | `trigger: BONEMEAL_CROP` | 骨粉施肥，可归属玩家时触发 | `BlockFertilizeEvent` | — | 主手 | 1 / 0 |
 | `trigger: PLANT_SEED` | 放置内置列表中的作物、茎或树苗等 | `BlockPlaceEvent` | — | 事件物品 | 1 / 0 |
@@ -377,7 +424,7 @@ effects:
 | `trigger: DAMAGE_ITEM` | 物品损耗耐久 | `PlayerItemDamageEvent` | — | 事件物品 | 本次损耗 / 预计剩余耐久 |
 | `trigger: ITEM_BREAK` | 物品损坏 | `PlayerItemBreakEvent` | — | 损坏物品 | 1 / 0 |
 | `trigger: HOLD_ITEM_CHANGE` | 切换快捷栏槽，物品取新槽 | `PlayerItemHeldEvent` | — | 新快捷槽 | 1 / 0 |
-| `trigger: CHANGE_ARMOR` | 护甲变动，物品取新装备 | `PlayerArmorChangeEvent` | — | 新装备 | 1 / 0 |
+| `trigger: CHANGE_ARMOR` | `armor-change` 可选 ANY、EQUIP、UNEQUIP | `PlayerArmorChangeEvent` | — | 脱下时取旧装备，其他取新装备 | 1 / 0 |
 | `trigger: THROW_EGG` | 投鸡蛋 | `ProjectileLaunchEvent` | — | 主手 | 1 / 0 |
 | `trigger: THROW_SNOWBALL` | 投雪球 | `ProjectileLaunchEvent` | — | 主手 | 1 / 0 |
 | `trigger: THROW_ENDER_PEARL` | 投末影珍珠 | `ProjectileLaunchEvent` | — | 主手 | 1 / 0 |
@@ -415,7 +462,7 @@ effects:
 | --- | --- | --- | --- | --- | --- |
 | `trigger: POTION_EFFECT` | 新增药水效果，限 ADDED | `EntityPotionEffectEvent` | — | 主手 | 显示等级 / 持续 tick |
 | `trigger: LOSE_POTION_EFFECT` | 移除或清空药水效果 | `EntityPotionEffectEvent` | — | 主手 | 1 / 0 |
-| `trigger: GAIN_XP` | 经验变化量为正 | `PlayerExpChangeEvent` | — | 主手 | 增加量 / 0 |
+| `trigger: GAIN_XP` | 获得正数经验，可用 XP_MULTIPLY | `PlayerExpChangeEvent` | — | 主手 | 经验点数 / 0 |
 | `trigger: LEVEL_UP` | 经验等级上升 | `PlayerLevelChangeEvent` | — | 主手 | 新等级 / 旧等级 |
 | `trigger: GAIN_HUNGER` | 饥饿值上升 | `FoodLevelChangeEvent` | — | 主手 | 增加量 / 新饥饿值 |
 | `trigger: LOSE_HUNGER` | 饥饿值下降 | `FoodLevelChangeEvent` | — | 主手 | 减少量 / 新饥饿值 |
@@ -652,7 +699,7 @@ conditions:
 | --- | --- | --- |
 | `in_world` | 当前世界名匹配，忽略大小写 | `{type: in_world, value: world}` |
 | `in_biome` | 当前群系完整键或短名 | `{type: in_biome, value: "minecraft:plains"}` |
-| `time` | 用 day 或 night。day 包含时刻 0–12299 和 23850–23999 | `{type: time, value: night}` |
+| `time` | day 为 0–12299 和 23850–23999，night 为 12300–23849。自定义 0–23999 时间段包含两端，可跨午夜 | `{type: time, value: "23000-1000"}` |
 | `weather` | 仅用 CLEAR、RAIN、THUNDER。雷雨优先匹配 THUNDER | `{type: weather, value: RAIN}` |
 | `altitude` | 玩家 Y 坐标闭区间，默认整数下限至上限 | `{type: altitude, min: -60, max: 32}` |
 | `exposure_to_sky` | 眼部方块 Y 不低于该列最高方块，默认 true | `{type: exposure_to_sky, value: true}` |
@@ -660,6 +707,7 @@ conditions:
 | `in_light_level_below` | 玩家所在方块光照小于阈值，默认 15 | `{type: in_light_level_below, value: 7}` |
 | `moon_phase` | 世界总 tick 除以 24000 的整日数对 8 取余，默认 0 | `{type: moon_phase, value: 0}` |
 | `season_is` | 记分板标签 season:winter。也可用 value 指定季节 | `{type: season_is, season: winter}` |
+| `event_block_is` | 判断破坏、放置、实际掉落、收获、施肥、交互或弹射物命中的事件方块。无方块时为假。`blocks` 至少填一种材质，支持通配符 | `{type: event_block_is, blocks: [STONE, DEEPSLATE, "*_ORE"]}` |
 | `standing_on_block` | 玩家脚下正下方一格，和所挖方块分别判定 | `{type: standing_on_block, block: STONE}` |
 | `inside_block` | 玩家脚部所在方块 | `{type: inside_block, block: WATER}` |
 | `looking_at_block` | 实时射线命中材质，默认距离 5 | `{type: looking_at_block, block: STONE, distance: 5}` |
@@ -721,6 +769,7 @@ conditions:
 
 | ID | 触发器示例 | 作用与限制 | 参数及默认值 | 动作 YAML |
 | --- | --- | --- | --- | --- |
+| `XP_MULTIPLY` | `GAIN_XP` | 本次经验点数乘非负倍率，四舍五入，上限 2147483647。10 点经验在二级变 15 点 | `value!` | `{type: XP_MULTIPLY, value: "1 + {level} * 0.25"}` |
 | `DAMAGE_ADD` | `MELEE_ATTACK` | 当前伤害事件加上指定点数。负值会降低伤害 | `value!` | `{type: DAMAGE_ADD, value: "{level} * 1.5"}` |
 | `DAMAGE_MULTIPLY` | `MELEE_ATTACK` | 当前伤害乘以正倍率，1.2 表示增加 20% | `value!` | `{type: DAMAGE_MULTIPLY, value: 1.2}` |
 | `DAMAGE_REDUCE` | `TAKE_DAMAGE` | 按百分比降低本次伤害，25 减少 25%，上限 100 | `value!` | `{type: DAMAGE_REDUCE, value: 25}` |
@@ -729,24 +778,25 @@ conditions:
 | `THORNS` | `TAKE_ENTITY_DAMAGE` | 直接伤害来源须为生物，向其反弹当前伤害的指定百分比。箭本身不符合 | `value!` | `{type: THORNS, value: 15}` |
 | `ADD_POTION_SELF` | `KILL` | 给玩家药水效果。原版短名或注册键，0 显示为 I | `potion!, duration=100, amplifier=0` | `{type: ADD_POTION_SELF, potion: SPEED, duration: 100, amplifier: 0}` |
 | `ADD_POTION_TARGET` | `MELEE_ATTACK` | 对存活目标给药水效果，持续时间至少 1 tick | `potion!, duration=100, amplifier=0` | `{type: ADD_POTION_TARGET, potion: SLOWNESS, duration: 40, amplifier: 0}` |
-| `REMOVE_POTION` | `KILL` | 移除玩家自身指定药水。target 参数无效 | `potion!` | `{type: REMOVE_POTION, potion: POISON}` |
+| `REMOVE_POTION` | `KILL` | 从玩家身上移除指定效果，其余保留 | `potion` 或 `potions` 至少一项 | `{type: REMOVE_POTION, potions: [POISON, SLOWNESS]}` |
 | `HEAL` | `KILL` | 恢复玩家正数生命点，上限为最大生命 | `value!` | `{type: HEAL, value: 4}` |
 | `LIFESTEAL` | `MELEE_ATTACK` | 恢复触发器主数值的指定百分比。选主数值为伤害的事件 | `value!` | `{type: LIFESTEAL, value: 12}` |
 | `SPEED_BOOST` | `WEAR` | 示例使用临时移速百分比。省略 mode 时 value 是速度药水增幅，0 为 I | `value=0, duration=100` | `{type: SPEED_BOOST, mode: PERCENT, value: "{level} * 10", duration: 25}` |
 | `LAUNCH` | `MELEE_ATTACK` | 设置存活目标速度。UP 向上，AWAY 远离玩家，TOWARD 朝向玩家 | `value!, direction=UP` | `{type: LAUNCH, value: 0.6, direction: AWAY}` |
-| `BONUS_DROP` | `BLOCK_ITEM_DROP` | 倍增掉落堆叠。也支持方块破坏事件，见挖掘章节 | `multiplier=1, value=0, excluded-blocks=[], excluded-block-groups=[]` | `{type: BONUS_DROP, multiplier: 2, excluded-blocks: [ANCIENT_DEBRIS], excluded-block-groups: [SHULKER_BOX]}` |
-| `SMELT` | `BLOCK_ITEM_DROP` | 按内置映射转换掉落，支持破坏或掉落事件，保留数量 | — | `{type: SMELT}` |
-| `VEIN_MINE` | `MINE_ORE` | 方块破坏时沿相同材质的 26 邻域向外连锁。限制额外成功破坏数，最少 1 | `max-blocks=16` | `{type: VEIN_MINE, max-blocks: 12}` |
-| `PARTICLE` | `MINE_BLOCK` | 使用无需额外数据的 Bukkit 粒子。数量至少 1，偏移作用于三个轴 | `particle=CRIT, count=10, offset=0.5, at=TARGET` | `{type: PARTICLE, particle: END_ROD, count: 8, offset: 0.15, at: BLOCK}` |
-| `SOUND` | `MINE_BLOCK` | 支持注册键和原版枚举式名称，例如 ENTITY_EXPERIENCE_ORB_PICKUP | `sound!, volume=1, pitch=1, at=TARGET` | `{type: SOUND, sound: block.amethyst_block.chime, volume: 0.6, pitch: 1.1, at: BLOCK}` |
+| `BONUS_DROP` | `HARVEST` | 按实际收获或掉落堆叠倍增，支持方块和物品筛选，见挖掘章节 | `multiplier` 或 `value` | `{type: BONUS_DROP, multiplier: 2, allowed-items: [SWEET_BERRIES]}` |
+| `SMELT` | `BLOCK_ITEM_DROP` | 按物品材质熔炼，优先使用自定义映射 | `recipes={}` | `{type: SMELT, recipes: {COBBLESTONE: SMOOTH_STONE}}` |
+| `VEIN_MINE` | `MINE_ORE` | 按 26 邻域连锁，限制成功破坏数。过滤见挖掘章节 | `max-blocks=16, same-material=true` | `{type: VEIN_MINE, max-blocks: 12, allowed-block-groups: [ORES]}` |
+| `PARTICLE` | `MINE_BLOCK` | 可用普通粒子或带事件方块数据的方块粒子，数量 1–256 | `particle=CRIT, count=10, offset=0.5, at=TARGET, shape=POINT, radius=2` | `{type: PARTICLE, particle: END_ROD, count: 16, shape: RING, radius: 1.5, at: BLOCK}` |
+| `SOUND` | `MINE_BLOCK` | 注册键或枚举名。省略 radius 使用原版传播，指定时限同区域内半径不超过 128 格的听众 | `sound!, volume=1, pitch=1, at=TARGET` | `{type: SOUND, sound: block.amethyst_block.chime, volume: 0.6, pitch: 1.1, at: BLOCK, radius: 12}` |
 | `EXPLODE` | `MELEE_ATTACK` | 在目标位置爆炸，无目标时在玩家处。power 必须大于 0 | `power=2, fire=false, break-blocks=false` | `{type: EXPLODE, power: 1.2, fire: false, break-blocks: false}` |
-| `LIGHTNING` | `MELEE_ATTACK` | 对目标位置发出真实雷击，damage 为额外直接扣除的生命点 | `damage=0` | `{type: LIGHTNING, damage: 1}` |
+| `LIGHTNING` | `MELEE_ATTACK` | 在目标处真实雷击。连锁衰减只影响额外扣血，详见目标选择 | `damage=0, chain-targets=1` | `{type: LIGHTNING, damage: 2, chain-targets: 3, chain-radius: 4, chain-falloff: 0.6}` |
 | `IGNITE_TARGET` | `MELEE_ATTACK` | 点燃存活目标。若已燃烧更久则保留原时长 | `duration=80` | `{type: IGNITE_TARGET, duration: 60}` |
 
 ### 位置、药水和百分比移速
 
-- `PARTICLE` 和 `SOUND` 均支持 `at: SELF`、`at: TARGET`、`at: BLOCK`。默认 TARGET，无生物目标回退到玩家。实体粒子位置上移 1 格。BLOCK 取方块中心，缺少事件方块时跳过。可用方块事件、收获事件、弹射物命中方块或有点击方块的交互。定时触发器没有事件方块。
-- 例如 `block.powder_snow.place` 的下划线属于键名，需保留。旧音效键 `entity.soul_escape` 兼容映射到 `particle.soul_escape`。药水、音效、粒子和物品名应按目标服务器版本确认，粒子示例选用不需额外数据的类型。
+- `PARTICLE` 和 `SOUND` 的 `at` 可填 `SELF`、`TARGET`、`BLOCK`、`PROJECTILE`。默认 `TARGET`，缺少生物时回退玩家。实体粒子上移 1 格。`BLOCK` 取事件方块中心，`PROJECTILE` 取发射或命中事件中的弹射物，两者缺少对应对象时跳过。
+- 粒子 `POINT` 对三个轴使用 `offset`。`RING` 画水平圆环，`AREA` 铺满水平圆盘，半径 `radius` 为 0–32。`LINE` 从玩家眼睛连到目标。非点状粒子的终点须在同一世界的 128 格内。
+- 例如 `block.powder_snow.place` 的下划线属于键名，需保留。旧音效键 `entity.soul_escape` 兼容映射到 `particle.soul_escape`。药水、音效、粒子和物品名应按目标服务器版本确认，方块粒子取事件方块数据。旧版本缺少 `BLOCK_CRUMBLE` 时使用 `BLOCK`，其他需要额外数据的粒子将跳过。
 - `SPEED_BOOST` 默认按速度药水处理，读取 `value` 作为从 0 开始的增幅。百分比必须显式写 `mode: PERCENT`。示例每 20 tick 刷新，持续 25 tick，同类临时加成保留较高值。卸下后旧加成会短暂保留，过期后剩余装备可在下一次检查重新生效。
 - 仅当 `windwalker` 的整个效果块与旧版内置配置完全一致，插件才在内存中兼容旧的 `HOLD` 规则。自定义配置请明确写出下面的穿戴逻辑。
 
@@ -783,12 +833,32 @@ effects:
 | 前缀 | 选择方式 |
 | --- | --- |
 | `SELF` | 玩家本人。需要独立事件对象的操作如 REFLECT 仍会读取原始目标。 |
-| `TARGET` | 上下文生物，缺失时回退玩家。攻击动作建议加 `target_exists`。 |
-| `PROJECTILE` | 同样选上下文生物，缺失时回退玩家。HOMING 额外读取命中事件中的弹射物。 |
-| `NEARBY_ALLY` | 周围其他玩家。每轴 `radius` 默认 6，未查队伍、阵营或关系。 |
-| `NEARBY_ENEMY` | 周围非玩家生物，含动物与村民。每轴 `radius` 默认 6。 |
+| `TARGET` | 当前生物目标。旧配置无筛选且缺少目标时回退玩家，攻击推荐加 `target_exists`。 |
+| `PROJECTILE` | 通常取当前生物，`PROJECTILE_HOMING` 可从发射时开始追踪。 |
+| `NEARBY_ALLY` | 默认取周围其他玩家，每轴 `radius` 默认 6。 |
+| `NEARBY_ENEMY` | 默认取周围非玩家生物，含动物与村民。只选怪物请显式填写 `types: [MONSTER]`。 |
 
-生物操作通常优先读 `value`，再读 `amount`，默认 1。药水时长默认 100 tick，最低 1，未填 `amplifier` 时取 `max(0, int(value) - 1)`。`DAMAGE_MULTIPLY`、`DAMAGE_REDUCE`、`DAMAGE_CAP` 修改同一个伤害事件，附近多个目标会重复修改。单次改伤优先选直接效果。`PROJECTILE_HIT_ENTITY` 是命中事件，修改伤害选有伤害事件的触发器。
+生物操作通常优先读 `value`，再读 `amount`，默认 1。药水时长默认 100 tick，最低 1，未填 `amplifier` 时取 `max(0, int(value) - 1)`。`DAMAGE_MULTIPLY`、`DAMAGE_REDUCE`、`DAMAGE_CAP` 每个动作只改一次当前伤害事件，多目标不会重复叠乘。
+
+**目标过滤** 可给生物组合动作、`TRUE_DAMAGE`、`ADD_POTION_TARGET`、`LAUNCH`、`IGNITE_TARGET`、`LIGHTNING` 和冲击波设置 `target-filter`。`types` 覆盖默认类别，可以混用 `PLAYER`、`MONSTER`、`ANIMAL`、`LIVING`、`ZOMBIE` 等具体类型。附近目标默认排除自身。其余开关默认关闭。队友取玩家记分板队伍，驯服过滤排除所有已驯服生物，视线从施放玩家判定。范围半径上限 64。`sort` 支持 `NEAREST`、`RANDOM`、`LOWEST_HEALTH`，省略则保持原顺序。先筛选、排序，再截取 `max-targets`（省略不限，显式 0–512）。
+
+```yaml
+actions:
+  - type: NEARBY_ENEMY_SLOW
+    radius: 5
+    duration: 60
+    amplifier: 1
+    target-filter:
+      types: [MONSTER]
+      exclude-self: true
+      exclude-tamed: true
+      exclude-teammates: true
+      require-line-of-sight: true
+      sort: NEAREST
+      max-targets: 5
+```
+
+**连锁** `TARGET_DAMAGE_ADD` 与 `LIGHTNING` 共用 `chain-targets`（含首目标，默认 1，上限 16）、`chain-radius`（从上一目标起算，默认 4，上限 16）和 `chain-falloff`（每跳倍率 0–1，默认 1）。首目标必须通过筛选。后续默认选择最近的未命中目标，最多命中一次，`max-targets` 也会限制总数。雷击本身的原版伤害保持不变。
 
 不要把表中位置或多目标例子整组复制到一个附魔。特别注意对自己造成伤害、对其他玩家施加效果以及传送落点。先限制目标、权限和触发概率。`NEARBY_ALLY_PUSH` 等未列出的拼接形式不在注册表内。
 
@@ -802,20 +872,20 @@ effects:
 | 操作 | 作用与限制 | 参数及默认值 |
 | --- | --- | --- |
 | `DAMAGE_ADD` | 对每个选中生物另发一次普通伤害。增加原事件伤害用直接动作 | `value=1` |
-| `DAMAGE_MULTIPLY` | 对同一个伤害事件乘倍率，逐个选中对象重复计算，结果最低 0 | `value=1` |
-| `DAMAGE_REDUCE` | 同一伤害事件逐次减伤。0 到 1 按比例，超过 1 按固定点数，1 会完全抵消 | `value=1` |
+| `DAMAGE_MULTIPLY` | 当前伤害乘一次倍率，最低 0 | `value=1` |
+| `DAMAGE_REDUCE` | 当前伤害减免一次。0 到 1 按比例，超过 1 按固定点数，1 完全抵消 | `value=1` |
 | `TRUE_DAMAGE` | 对选中生物另发普通伤害，受正常伤害流程影响 | `value=1` |
 | `HEAL` | 为选中生物恢复生命点，限制在 0 和最大生命之间 | `value=1` |
 | `LIFESTEAL` | 每选中一个对象给玩家恢复固定点数，目标不失血 | `value=1` |
 | `ABSORB` | 把选中生物的吸收生命提高到至少指定点数 | `value=1` |
-| `BLEED` | 一次普通伤害，至少 1 点，无持续流血计时 | `value=1` |
+| `BLEED` | 立即造成一次普通伤害，之后每隔 interval tick 在 duration 结束前重复。单次至少 1 点，受护甲和无敌帧影响，持续及间隔上限 1200 tick | `value=1, duration=1, interval=20` |
 | `POISON` | 施加中毒 | `duration=100, amplifier←value` |
 | `WITHER` | 施加凋零 | `duration=100, amplifier←value` |
 | `BURN` | 火焰 tick 取原值与配置时长中较大者 | `duration=100` |
 | `FREEZE` | 冻结 tick 取原值与配置时长中较大者 | `duration=100` |
 | `EXECUTE` | 当前生命不高于阈值时造成生命值加 100 点普通伤害，阈值最小 1 | `value=1` |
 | `REFLECT` | 向原事件目标造成固定普通伤害，须有目标。多选会重复命中该目标 | `value=1` |
-| `SHIELD` | 与 ABSORB 相同，设置最低吸收生命 | `value=1` |
+| `SHIELD` | 将吸收生命提升至 value 与 cap 中较小值，不削减已有更高护盾。duration 为 0 时不计时，正数最长 72000 tick，到期只收回剩余临时部分 | `value=1, cap←value, duration=0` |
 | `ARMOR_PIERCE` | 一次普通伤害，无额外穿甲计算 | `value=1` |
 | `CRIT_BOOST` | 一次普通伤害，不检测暴击。可用暴击触发器限制 | `value=1` |
 | `DAMAGE_CAP` | 把当前伤害事件限制在非负上限内 | `value=1` |
@@ -838,7 +908,7 @@ effects:
 | `SELF_FREEZE` | `MELEE_ATTACK` | `{type: SELF_FREEZE, duration: 100}` |
 | `SELF_EXECUTE` | `MELEE_ATTACK` | `{type: SELF_EXECUTE, value: 4}` |
 | `SELF_REFLECT` | `TAKE_ENTITY_DAMAGE` | `{type: SELF_REFLECT, value: 2}` |
-| `SELF_SHIELD` | `TAKE_DAMAGE` | `{type: SELF_SHIELD, value: 4}` |
+| `SELF_SHIELD` | `TAKE_DAMAGE` | `{type: SELF_SHIELD, value: 4, cap: 6, duration: 80}` |
 | `SELF_ARMOR_PIERCE` | `MELEE_ATTACK` | `{type: SELF_ARMOR_PIERCE, value: 2}` |
 | `SELF_CRIT_BOOST` | `MELEE_ATTACK_CRITICAL` | `{type: SELF_CRIT_BOOST, value: 2}` |
 | `SELF_DAMAGE_CAP` | `TAKE_DAMAGE` | `{type: SELF_DAMAGE_CAP, value: 6}` |
@@ -847,14 +917,14 @@ effects:
 
 | 完整 ID | 触发器示例 | 动作 YAML |
 | --- | --- | --- |
-| `TARGET_DAMAGE_ADD` | `MELEE_ATTACK` | `{type: TARGET_DAMAGE_ADD, value: 2}` |
+| `TARGET_DAMAGE_ADD` | `MELEE_ATTACK` | `{type: TARGET_DAMAGE_ADD, value: 3, chain-targets: 3, chain-radius: 5, chain-falloff: 0.75}` |
 | `TARGET_DAMAGE_MULTIPLY` | `MELEE_ATTACK` | `{type: TARGET_DAMAGE_MULTIPLY, value: 1.2}` |
 | `TARGET_DAMAGE_REDUCE` | `MELEE_ATTACK` | `{type: TARGET_DAMAGE_REDUCE, value: 0.25}` |
 | `TARGET_TRUE_DAMAGE` | `MELEE_ATTACK` | `{type: TARGET_TRUE_DAMAGE, value: 2}` |
 | `TARGET_HEAL` | `MELEE_ATTACK` | `{type: TARGET_HEAL, value: 2}` |
 | `TARGET_LIFESTEAL` | `MELEE_ATTACK` | `{type: TARGET_LIFESTEAL, value: 2}` |
 | `TARGET_ABSORB` | `MELEE_ATTACK` | `{type: TARGET_ABSORB, value: 4}` |
-| `TARGET_BLEED` | `MELEE_ATTACK` | `{type: TARGET_BLEED, value: 1}` |
+| `TARGET_BLEED` | `MELEE_ATTACK` | `{type: TARGET_BLEED, value: 2, duration: 60, interval: 20}` |
 | `TARGET_POISON` | `MELEE_ATTACK` | `{type: TARGET_POISON, duration: 60, amplifier: 0}` |
 | `TARGET_WITHER` | `MELEE_ATTACK` | `{type: TARGET_WITHER, duration: 40, amplifier: 0}` |
 | `TARGET_BURN` | `MELEE_ATTACK` | `{type: TARGET_BURN, duration: 60}` |
@@ -946,7 +1016,7 @@ effects:
 | `TELEPORT` | 把选中对象传送到玩家沿视线偏移的位置，未检查落点 | `distance=4` |
 | `DASH` | 按玩家视线方向设置速度，最小 0.1 | `value=1` |
 | `BLINK` | 与 TELEPORT 相同，沿玩家视线偏移 | `distance=4` |
-| `HOMING` | 仅在 ProjectileHitEvent 中把弹射物速度指向所选生物眼部一次，最低 0.2 | `value=1.5` |
+| `HOMING` | 命中事件只转向一次。发射时用 PROJECTILE_HOMING，默认下一 tick 转向一次。continuous 开启后跟踪前方目标，飞行结束、射手离线或重载时终止。速度默认沿用当前值，可用 value 指定 0.2–8 | `continuous=false, radius=12 (1–32), interval=2 (1–20), duration=40 (1–200), turn-rate=0.35 (0.01–1)` |
 | `ROOT` | 施加缓慢，增幅最低 4，目标仍可能移动 | `duration=100, amplifier←value` |
 | `STUN` | 与 ROOT 相同，只施加缓慢 | `duration=100, amplifier←value` |
 | `SILENCE` | 添加 fotia:silenced 记分板标签，需另行处理限制与移除 | — |
@@ -957,7 +1027,7 @@ effects:
 | `SAFE_FALL` | 把已累计下落距离清零，不取消已经产生的伤害事件 | — |
 | `SWAP_POSITION` | 交换玩家和所选对象位置，选中自己时无位移 | — |
 | `ROTATE` | 增加偏航角，单位度 | `value=1` |
-| `VORTEX` | 以玩家为中心拉近范围内生物。每次选择都会重复范围查询 | `value=1, radius=6` |
+| `VORTEX` | 一次查询范围内的生物并拉向玩家，可用 target-filter 筛选 | `value=1, radius=6` |
 
 #### `SELF` · 移动与控制
 
@@ -1015,7 +1085,7 @@ effects:
 | `PROJECTILE_TELEPORT` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_TELEPORT, distance: 3}` |
 | `PROJECTILE_DASH` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_DASH, value: 0.7}` |
 | `PROJECTILE_BLINK` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_BLINK, distance: 2}` |
-| `PROJECTILE_HOMING` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_HOMING, value: 1.5}` |
+| `PROJECTILE_HOMING` | `BOW_SHOOT` | `{type: PROJECTILE_HOMING, continuous: true, duration: 40, interval: 1, turn-rate: 0.68, radius: 16, target-filter: {types: [MONSTER], sort: NEAREST}}` |
 | `PROJECTILE_ROOT` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_ROOT, duration: 40, amplifier: 4}` |
 | `PROJECTILE_STUN` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_STUN, duration: 30, amplifier: 4}` |
 | `PROJECTILE_SILENCE` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_SILENCE}` |
@@ -1055,8 +1125,9 @@ effects:
 ### 物品选择的共同规则
 
 - `HELD_ITEM` 与 `TARGET_ITEM` 在此版本都取触发玩家的主手物品。`INVENTORY` 遍历整份玩家物品栏中的非空堆，可能涉及装备。`FILTER_DROPS`、`CONSUME`、`TRANSFORM` 等会直接改动选中物品。请勿将批量修改示例直接用于正式服。
-- `DROP_AUTO_PICKUP` 和 `DROP_TELEKINESIS` 对方块掉落有专门处理。其他 `DROP_*` 动作遇到方块破坏时读取计算出的掉落副本，遇到实体掉物事件时读取掉落物品栈，其他时候回退事件物品。在 `BLOCK_ITEM_DROP` 中，普通 `DROP_*` 可能改到主手工具。倍增、熔炼实际掉落请使用 `BONUS_DROP`、`SMELT`。
-- 表中物品效果的示例触发器说明取物上下文。尤其是 `DROP_*` 配合 `MINE_BLOCK` 时，临时副本的改动不保证写回实际掉落。非 DROP 的自动收集会复制物品。需要注册附魔键的操作支持 `enchant` 或 `enchantment`，无命名空间时用 `minecraft`，不会同步修改 Fotia 的序列化附魔列表。
+- `DROP_*` 只操作真实掉落。支持注册破坏后处理、方块掉落、右键收获、非玩家死亡掉落及提供实际掉落物的丢弃或钓鱼事件。没有合适的掉落时跳过。所有前缀的 `AUTO_PICKUP` 和 `TELEKINESIS` 都使用相同的真实收集逻辑，主手、背包和目标物品不会因此产生副本。
+- `DROP_DUPLICATE`、`DROP_TRANSFER_ENCHANT` 和自动拾取在下一刻确认事件未取消后才改动玩家背包。请先完成熔炼、增产等掉落处理。对右键收获和死亡掉落列表，每堆只交给首个匹配的此类动作。事件缺少来源方块时，配置了方块白名单的动作会跳过。
+- 附魔键用 `enchant` 或 `enchantment`，无命名空间时用 `minecraft`。它们操作服务器注册附魔，不同步修改 Fotia 序列化附魔。转移前请确认来源和目标均适用，重要物品先在测试服检查。
 
 ### 物品与掉落（64 个组合）
 
@@ -1064,7 +1135,7 @@ effects:
 | --- | --- | --- |
 | `REPAIR` | 减少物品已有损伤，最低 0。可用 value | `amount=1` |
 | `DAMAGE` | 直接增加物品损伤。可用 value | `amount=1` |
-| `DUPLICATE` | 把每件物品的副本加入背包，原物品保留，不处理溢出 | — |
+| `DUPLICATE` | 每个原始堆只复制一次，背包装不下的部分落在玩家脚边 | — |
 | `CONSUME` | 扣除每堆指定数量，最低 0，使用正整数 | `amount=1` |
 | `TRANSFORM` | 更换材质，也可用 item | `material!` |
 | `ADD_LORE` | 追加一行说明，也可用 text，支持旧色码和 MiniMessage | `lore!` |
@@ -1072,12 +1143,12 @@ effects:
 | `SET_MODEL` | 设置模型编号，也可用 custom-model-data | `model=0` |
 | `ADD_ENCHANT` | 按注册键强制添加附魔，等级最低 1 | `enchant!, level=1` |
 | `REMOVE_ENCHANT` | 移除指定注册键的附魔 | `enchant!` |
-| `TRANSFER_ENCHANT` | 移除来源附魔后把指定等级加到副手。先确保副手有另一件可用物品 | `enchant!, level=1` |
-| `AUTO_SMELT` | 粗铁、粗金、粗铜变锭，圆石变石头，沙变玻璃 | — |
-| `AUTO_PICKUP` | DROP 前缀执行掉落收集。其余前缀把副本加入背包且不移除来源 | — |
+| `TRANSFER_ENCHANT` | 副手须为单件适用物品，禁止冲突或覆盖更高及同等级。目标成功写入后才移除来源附魔 | `enchant!, level←来源等级` |
+| `AUTO_SMELT` | 与 SMELT 共用内置及自定义映射 | `recipes={}` |
+| `AUTO_PICKUP` | 收集真实掉落。可用 allowed-items 和 excluded-items。溢出留在原处或移至玩家脚边 | `overflow=DROP / PLAYER` |
 | `MULTIPLY_DROPS` | 整数倍增选中堆，至少 1 倍，上限为单堆容量，可用 value 或 amount | `multiplier=2` |
 | `FILTER_DROPS` | 不匹配指定材质的选中堆数量清零，别名 item | `material!` |
-| `TELEKINESIS` | 与 AUTO_PICKUP 相同。真实方块掉落用 DROP_TELEKINESIS | — |
+| `TELEKINESIS` | 与 AUTO_PICKUP 相同，推荐 DROP_TELEKINESIS | `overflow=DROP / PLAYER` |
 
 #### `HELD_ITEM` 组合
 
@@ -1095,10 +1166,10 @@ effects:
 | `HELD_ITEM_REMOVE_ENCHANT` | `SNEAK_START` | `{type: HELD_ITEM_REMOVE_ENCHANT, enchant: "minecraft:unbreaking"}` |
 | `HELD_ITEM_TRANSFER_ENCHANT` | `SNEAK_START` | `{type: HELD_ITEM_TRANSFER_ENCHANT, enchant: "minecraft:unbreaking", level: 1}` |
 | `HELD_ITEM_AUTO_SMELT` | `SNEAK_START` | `{type: HELD_ITEM_AUTO_SMELT}` |
-| `HELD_ITEM_AUTO_PICKUP` | `SNEAK_START` | `{type: HELD_ITEM_AUTO_PICKUP}` |
+| `HELD_ITEM_AUTO_PICKUP` | `BLOCK_ITEM_DROP` | `{type: HELD_ITEM_AUTO_PICKUP}` |
 | `HELD_ITEM_MULTIPLY_DROPS` | `SNEAK_START` | `{type: HELD_ITEM_MULTIPLY_DROPS, multiplier: 2}` |
 | `HELD_ITEM_FILTER_DROPS` | `SNEAK_START` | `{type: HELD_ITEM_FILTER_DROPS, material: STONE}` |
-| `HELD_ITEM_TELEKINESIS` | `SNEAK_START` | `{type: HELD_ITEM_TELEKINESIS}` |
+| `HELD_ITEM_TELEKINESIS` | `BLOCK_ITEM_DROP` | `{type: HELD_ITEM_TELEKINESIS}` |
 
 #### `TARGET_ITEM` 组合
 
@@ -1116,10 +1187,10 @@ effects:
 | `TARGET_ITEM_REMOVE_ENCHANT` | `SNEAK_START` | `{type: TARGET_ITEM_REMOVE_ENCHANT, enchant: "minecraft:unbreaking"}` |
 | `TARGET_ITEM_TRANSFER_ENCHANT` | `SNEAK_START` | `{type: TARGET_ITEM_TRANSFER_ENCHANT, enchant: "minecraft:unbreaking", level: 1}` |
 | `TARGET_ITEM_AUTO_SMELT` | `SNEAK_START` | `{type: TARGET_ITEM_AUTO_SMELT}` |
-| `TARGET_ITEM_AUTO_PICKUP` | `SNEAK_START` | `{type: TARGET_ITEM_AUTO_PICKUP}` |
+| `TARGET_ITEM_AUTO_PICKUP` | `BLOCK_ITEM_DROP` | `{type: TARGET_ITEM_AUTO_PICKUP}` |
 | `TARGET_ITEM_MULTIPLY_DROPS` | `SNEAK_START` | `{type: TARGET_ITEM_MULTIPLY_DROPS, multiplier: 2}` |
 | `TARGET_ITEM_FILTER_DROPS` | `SNEAK_START` | `{type: TARGET_ITEM_FILTER_DROPS, material: STONE}` |
-| `TARGET_ITEM_TELEKINESIS` | `SNEAK_START` | `{type: TARGET_ITEM_TELEKINESIS}` |
+| `TARGET_ITEM_TELEKINESIS` | `BLOCK_ITEM_DROP` | `{type: TARGET_ITEM_TELEKINESIS}` |
 
 #### `DROP` 组合
 
@@ -1158,17 +1229,18 @@ effects:
 | `INVENTORY_REMOVE_ENCHANT` | `SNEAK_START` | `{type: INVENTORY_REMOVE_ENCHANT, enchant: "minecraft:unbreaking"}` |
 | `INVENTORY_TRANSFER_ENCHANT` | `SNEAK_START` | `{type: INVENTORY_TRANSFER_ENCHANT, enchant: "minecraft:unbreaking", level: 1}` |
 | `INVENTORY_AUTO_SMELT` | `SNEAK_START` | `{type: INVENTORY_AUTO_SMELT}` |
-| `INVENTORY_AUTO_PICKUP` | `SNEAK_START` | `{type: INVENTORY_AUTO_PICKUP}` |
+| `INVENTORY_AUTO_PICKUP` | `BLOCK_ITEM_DROP` | `{type: INVENTORY_AUTO_PICKUP}` |
 | `INVENTORY_MULTIPLY_DROPS` | `SNEAK_START` | `{type: INVENTORY_MULTIPLY_DROPS, multiplier: 2}` |
 | `INVENTORY_FILTER_DROPS` | `SNEAK_START` | `{type: INVENTORY_FILTER_DROPS, material: STONE}` |
-| `INVENTORY_TELEKINESIS` | `SNEAK_START` | `{type: INVENTORY_TELEKINESIS}` |
+| `INVENTORY_TELEKINESIS` | `BLOCK_ITEM_DROP` | `{type: INVENTORY_TELEKINESIS}` |
 
 <a id="blocks"></a>
 ### 方块选择的共同规则
 
 - 优先取事件方块，缺失时尝试沿玩家视线查找，`distance` 默认 6。仅希望操作事件方块时加 `context_has_block`。这项视线回退只用于方块组合效果。直接音效和粒子的 `at: BLOCK` 没有视线回退。
-- `BLOCK` 只取中心。`AREA` 为立方体，`LINE` 为竖直列，`SPHERE` 按整数坐标的三维距离筛选球体。后三者默认 `radius: 2`。所有形状逐位置执行，选区几何详见[范围挖掘](#mining)。
-- `BREAK` 使用玩家破坏流程。放置、替换、耕地、重新播种等直接设置方块，并不模拟玩家逐格放置。`REPLANT` 可用 `material` 或 `block`，默认当前位置的方块类型。执行时机早于最终破坏时，原事件可能再次修改方块。
+- `BLOCK` 只取中心。`AREA` 可选 `CUBE`、`PLANE`、`TUNNEL`。`LINE` 为竖直列，`SPHERE` 按整数坐标的三维距离筛选球体。后三者默认 `radius: 2`。所有形状共用[范围过滤和分批限制](#mining)。
+- `BREAK` 逐格使用玩家破坏流程。放置、替换和补种检查保护、可建造事件及放置事件，取消时恢复，跳过已有方块实体。事件中心被破坏后，补种使用原作物状态，并要求位置仍为空。范围补种优先补上挖开的中心格，再检查周边作物的成熟度、种子和种植条件，正常采收后补种。取消放置会退回已扣除的种子。
+- 支持小麦、甜菜根、胡萝卜、马铃薯、下界疣、可可、南瓜茎、西瓜茎、甜浆果丛和火把花作物。`consume-seed: true` 时非创造玩家须在背包里已有对应普通种子或作物，每格消耗一份。
 - `AREA_EXPLOSION` 等会在每个位置各创建一次爆炸。半径 3 对应 343 次调用。只要一个爆点就用 `BLOCK_EXPLOSION`。`SHOCKWAVE` 每个中心的击退范围默认 4，范围形状显式填写的 `radius` 同时控制选区与每次冲击范围。`BLOCK_SHOCKWAVE` 的 `radius` 只影响冲击范围。
 - `AREA_MINE_RADIUS`、`BLOCK_PARTICLE_FIELD`、`AREA_SOUND_FIELD` 等未注册。挖掘选 `AREA_BREAK` 或直接效果 `VEIN_MINE`。在方块中心播放粒子和音效用 `at: BLOCK`。
 
@@ -1177,11 +1249,11 @@ effects:
 | 操作 | 作用与限制 | 参数及默认值 |
 | --- | --- | --- |
 | `BREAK` | 以玩家身份逐格尝试破坏，可被方块破坏保护取消 | — |
-| `PLACE` | 直接设置所有选中方块材质，包括非空气，可用 block | `material=STONE` |
-| `REPLACE` | 与 PLACE 相同，无原材质过滤 | `material=STONE` |
-| `AGE_CROP` | 把可生长方块推进到最大年龄 | — |
-| `REPLANT` | 设置指定材质，未填则使用当前位置原材质。不会自动选种或检查耕地 | `material←block` |
-| `TILL` | 把选中方块直接换为耕地，没有泥土过滤 | — |
+| `PLACE` | 在通过筛选的位置放置材质，可用 block。只填空位时用 allowed-blocks 限定空气 | `material=STONE` |
+| `REPLACE` | 将符合过滤规则的方块换为目标材质 | `material=STONE` |
+| `AGE_CROP` | 推进生长阶段，省略时催熟。施肥事件修改即将提交的生长状态 | `stages←最大年龄` |
+| `REPLANT` | 默认按原作物补种为初始阶段。material 可指定兼容作物，别名 block | `require-mature=true, consume-seed=false` |
+| `TILL` | 把符合过滤规则的位置换为耕地，建议限定 allowed-blocks 为泥土和草方块 | — |
 | `MELT` | 冰、浮冰或蓝冰变水 | — |
 | `FREEZE_WATER` | 水变冰 | — |
 | `LIGHTNING` | 每格产生闪电视觉效果，无直接伤害参数 | — |
@@ -1195,8 +1267,8 @@ effects:
 | `BLOCK_BREAK` | `INTERACT_BLOCK` | `{type: BLOCK_BREAK}` |
 | `BLOCK_PLACE` | `INTERACT_BLOCK` | `{type: BLOCK_PLACE, material: STONE}` |
 | `BLOCK_REPLACE` | `INTERACT_BLOCK` | `{type: BLOCK_REPLACE, material: COBBLESTONE}` |
-| `BLOCK_AGE_CROP` | `INTERACT_BLOCK` | `{type: BLOCK_AGE_CROP}` |
-| `BLOCK_REPLANT` | `INTERACT_BLOCK` | `{type: BLOCK_REPLANT, material: WHEAT}` |
+| `BLOCK_AGE_CROP` | `BONEMEAL_CROP` | `{type: BLOCK_AGE_CROP, stages: 2}` |
+| `BLOCK_REPLANT` | `MINE_BLOCK` | `{type: BLOCK_REPLANT, require-mature: true, consume-seed: true}` |
 | `BLOCK_TILL` | `INTERACT_BLOCK` | `{type: BLOCK_TILL}` |
 | `BLOCK_MELT` | `INTERACT_BLOCK` | `{type: BLOCK_MELT}` |
 | `BLOCK_FREEZE_WATER` | `PROJECTILE_HIT_BLOCK` | `{type: BLOCK_FREEZE_WATER}` |
@@ -1208,11 +1280,11 @@ effects:
 
 | 完整 ID | 触发器示例 | 动作 YAML |
 | --- | --- | --- |
-| `AREA_BREAK` | `MINE_BLOCK` | `{type: AREA_BREAK, radius: 1}` |
+| `AREA_BREAK` | `MINE_BLOCK` | `{type: AREA_BREAK, shape: TUNNEL, radius: 1, depth: 4, max-blocks: 35, allowed-blocks: [STONE, DEEPSLATE]}` |
 | `AREA_PLACE` | `INTERACT_BLOCK` | `{type: AREA_PLACE, radius: 1, material: STONE}` |
 | `AREA_REPLACE` | `INTERACT_BLOCK` | `{type: AREA_REPLACE, radius: 1, material: COBBLESTONE}` |
 | `AREA_AGE_CROP` | `INTERACT_BLOCK` | `{type: AREA_AGE_CROP, radius: 1}` |
-| `AREA_REPLANT` | `INTERACT_BLOCK` | `{type: AREA_REPLANT, radius: 1, material: WHEAT}` |
+| `AREA_REPLANT` | `MINE_BLOCK` | `{type: AREA_REPLANT, radius: 1, allowed-blocks: [WHEAT], consume-seed: true}` |
 | `AREA_TILL` | `INTERACT_BLOCK` | `{type: AREA_TILL, radius: 1}` |
 | `AREA_MELT` | `INTERACT_BLOCK` | `{type: AREA_MELT, radius: 1}` |
 | `AREA_FREEZE_WATER` | `PROJECTILE_HIT_BLOCK` | `{type: AREA_FREEZE_WATER, radius: 1}` |
@@ -1271,7 +1343,7 @@ effects:
 | `{duration}` / `{seconds}` | 显式时长 tick 和秒。点燃动作使用 `duration`。未写出的运行默认值不保证出现在说明中。 |
 | `{amount}` / `{damage}` | 直接伤害的 `value` 提供两者。治疗、主手修复可用 `{amount}`。 |
 | `{percent}` | 直接减伤、吸血、反伤或百分比加速的 `value`。`HEAL` 按 `value × 5` 换算，假设生命上限 20。 |
-| `{multiplier}` | 倍率字段或 `DAMAGE_MULTIPLY` 的 `value`。`BONUS_DROP` 用显式 `multiplier` 最稳妥，仅填 `value` 时说明取原数值，实际倍数还会加 1。 |
+| `{multiplier}` | 倍率字段、`DAMAGE_MULTIPLY` 或 `XP_MULTIPLY` 的 `value`。`BONUS_DROP` 推荐显式 `multiplier`。只填 `value` 时，实际倍数还要加 1。 |
 | `{amplifier}` / `{potion}` | 两个直接加药水动作把显式增幅加 1 显示，药水名取 `potion`。药水式加速显示 `value + 1`。百分比加速改用 `{percent}`。 |
 | `{power}` | `power` 参数或 `LAUNCH` 动作的 `value`。 |
 | `{radius}` / `{range}` | 读取同名参数。范围挖掘填 `radius`，不会自动转换为边长或体积。`range` 并非通用范围参数。 |
@@ -1672,6 +1744,8 @@ description:
 1. 检查 ID 和路径是否唯一，物品名与目标服务器版本是否匹配，语言条目是否与 ID 完全相同。确认品质、附魔组、冲突列表和获取方式。已有文件只合并变动部分。
 2. 对照索引逐字核对 `trigger`、条件和动作 ID，确认当前事件提供所需数据。直接伤害动作读取 `value`。单独写 `amount`、`percent` 或 `multiplier` 无法替代直接的 `DAMAGE_ADD`、`DAMAGE_REDUCE` 或 `DAMAGE_MULTIPLY` 所需的 `value`。
 3. 保存后用 `/fe reload`，等待最终结果。插件会在后台准备配置。检测到 YAML 损坏、重复 ID、错误的条件嵌套、未知触发器、条件或动作等加载错误时，本次重载会被拒绝，继续使用上次成功加载的配置。首次启动没有上次可用配置，不能用重载保护代替备份。
-4. 根据错误中的文件和路径定位。`effects[0].conditions[1].type` 表示第一个效果块的第二个条件。未知冲突引用按警告处理。重载成功只说明通过了相应校验，未使用的额外参数仍可能被忽略。再检查效果条件、冷却、装备槽、区域、自然矿保护和动作顺序。
-5. 用 `/fe gui` 和实际物品核对各等级描述。新增自定义附魔涉及 Paper 注册，若新 ID 在重载后仍不可用，完整重启服务器，再检查启动日志。`NoClassDefFoundError`、`ClassNotFoundException` 指向 `gg.fotia.enchantment` 内部类时，应先核对部署的 JAR、依赖、旧副本和 Paper 重映射缓存。
-6. 铁砧突破石和突破界面分别配置在 `items/custom-items.yml` 的 `anvil-breakthrough-stone` 和 `gui/anvil-breakthrough.yml`。它们不属于附魔文件。交付时只输出用户需要的配置与语言条目，并注明依赖外部插件、标签或记分板的地方。
+4. 按文件和路径修正配置。`effects[0].actions[1].conditions[0]` 指第一个效果块、第二个动作的首个条件。重载会检查动作参数、过滤列表、公式和部分事件搭配，例如把 `XP_MULTIPLY` 用在 `MINE_BLOCK` 会失败。未知冲突引用按警告处理。
+5. 用 `/fe debug on [附魔ID]` 跟踪自己的条件失败、冷却剩余、区域保护、预算、跳过与执行结果，`/fe debug off` 关闭。权限为 `fotia.enchantment.debug`，默认管理员，每秒最多 8 条，退出自动关闭。没有输出时先核对触发事件、装备、适用物品与调试 ID。
+6. `/fe gui [关键词]` 按 ID 或本地化名称搜索。默认在 `gui/enchantment-guide.yml` 的 46 号位左键输入关键词，30 秒内在聊天输入，`cancel` 取消，右键清空。47 号位左右键切换品质，51 号位切换仅显示主手适用项。空手开启时结果为空。三个筛选可叠加。
+7. 逐级核对物品和图鉴描述。新增 Paper 注册 ID 若重载后仍不可用，请完整重启并核查 JAR、依赖、旧副本和重映射缓存。
+8. 铁砧突破石和突破界面分别配置在 `items/custom-items.yml` 的 `anvil-breakthrough-stone` 和 `gui/anvil-breakthrough.yml`。它们不属于附魔文件。交付时只输出用户需要的配置与语言条目，并注明依赖外部插件、标签或记分板的地方。

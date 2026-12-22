@@ -1,6 +1,8 @@
 package gg.fotia.enchantment.pipeline.trigger;
 
+import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.block.BlockEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
@@ -25,6 +27,7 @@ public class TriggerContext {
     private final double value;
     private final double altValue;
     private final String triggerId;
+    private final String variant;
 
     private TriggerContext(Builder builder) {
         this.player = builder.player;
@@ -34,6 +37,7 @@ public class TriggerContext {
         this.value = builder.value;
         this.altValue = builder.altValue;
         this.triggerId = builder.triggerId;
+        this.variant = builder.variant;
     }
 
     public static Builder builder() {
@@ -65,6 +69,15 @@ public class TriggerContext {
         return event instanceof PlayerInteractEvent interact ? interact.getClickedBlock() : null;
     }
 
+    /** 掉落事件发生时原位置可能已是空气，必须使用破坏前的快照。 */
+    public Material getEventBlockType() {
+        if (event instanceof BlockDropItemEvent drop) {
+            return drop.getBlockState().getType();
+        }
+        Block block = getEventBlock();
+        return block == null ? null : block.getType();
+    }
+
     public ItemStack getItem() {
         return item;
     }
@@ -75,6 +88,10 @@ public class TriggerContext {
 
     public double getAltValue() {
         return altValue;
+    }
+
+    public String getVariant() {
+        return variant;
     }
 
     public String getTriggerId() {
@@ -92,6 +109,12 @@ public class TriggerContext {
         private double value;
         private double altValue;
         private String triggerId;
+        private String variant = "ANY";
+
+        public Builder variant(String variant) {
+            this.variant = variant;
+            return this;
+        }
 
         public Builder player(Player player) {
             this.player = player;

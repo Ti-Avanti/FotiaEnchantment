@@ -18,6 +18,8 @@ class BukkitCompatibilityStructureTest {
     @Test
     void versionSpecificRuntimeApiCallsStayBehindCompatibilityHelpers() throws IOException {
         Map<Pattern, Predicate<Path>> forbidden = Map.of(
+                Pattern.compile("\\b(?:biome|sound)\\.getKey\\("),
+                path -> false,
                 Pattern.compile("\\bRegistry\\.EFFECT\\b"),
                 allowed("src/main/java/gg/fotia/enchantment/compat/BukkitRegistryCompat.java"),
                 Pattern.compile("\\bItemFlag\\.HIDE_STORED_ENCHANTS\\b"),

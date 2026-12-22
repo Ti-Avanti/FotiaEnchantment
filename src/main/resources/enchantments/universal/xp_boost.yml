@@ -62,8 +62,8 @@ effects:
   - trigger: GAIN_XP
     conditions: []
     actions:
-      # 经验倍增（使用DAMAGE_MULTIPLY作为倍率效果应用于经验值）
-      - type: DAMAGE_MULTIPLY
+      # 仅修改本次实际获得的经验数量。
+      - type: XP_MULTIPLY
         value: "1 + {level} * 0.25"
       # 给自己添加短暂的幸运效果作为视觉反馈
       - type: ADD_POTION_SELF

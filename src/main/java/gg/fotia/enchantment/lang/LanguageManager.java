@@ -97,7 +97,29 @@ public class LanguageManager {
     }
 
     public List<String> getEnchantDescription(String locale, String enchantId) {
-        return getStringList(locale, "enchantments", enchantId + ".description");
+        String key = enchantId + ".description";
+        List<String> lines = getStringList(locale, "enchantments", key);
+        if (lines.size() == 1 && isOldDefaultDescription(enchantId, lines.getFirst())) {
+            YamlConfiguration bundled = getBundledConfig(normalizeLocale(locale), "enchantments");
+            if (bundled != null && bundled.isList(key)) return bundled.getStringList(key);
+        }
+        return lines;
+    }
+
+    private static boolean isOldDefaultDescription(String id, String line) {
+        return switch (id) {
+            case "gardener_grace" -> line.equals("催熟作物时有概率强化收获。")
+                    || line.equals("Using bone meal has a chance to improve the harvest.");
+            case "homing_arrow" -> line.equals("箭矢自动追踪最近的敌人")
+                    || line.equals("Arrows automatically track the nearest enemy");
+            case "thorn_nova" -> line.equals("被攻击时对周围敌人造成反伤")
+                    || line.equals("Reflect damage to nearby enemies when hit");
+            case "frost_arrow" -> line.equals("弹射物命中时有概率减速目标。")
+                    || line.equals("Projectile hits have a chance to slow the target.");
+            case "crop_blessing" -> line.equals("收获作物时有概率获得额外掉落。")
+                    || line.equals("Harvesting crops has a chance to grant extra drops.");
+            default -> false;
+        };
     }
 
     public String getItemName(Player player, String itemId) {

@@ -15,13 +15,14 @@ class BonusDropEffectStructureTest {
         String source = Files.readString(Path.of(
                 "src/main/java/gg/fotia/enchantment/pipeline/effect/impl/BonusDropEffect.java"));
 
-        assertTrue(source.contains("BlockBreakEvent"),
-                "BONUS_DROP must handle MINE_BLOCK/MINE_ORE triggers, which pass BlockBreakEvent");
-        assertTrue(source.contains("event.setDropItems(false)"),
-                "BONUS_DROP must cancel original block drops before spawning multiplied replacements");
-        assertTrue(source.contains("event.getBlock().getDrops(tool, event.getPlayer())"),
-                "BONUS_DROP must calculate drops with the player's tool for BlockBreakEvent");
-        assertTrue(source.contains("dropItemNaturally"),
-                "BONUS_DROP must spawn multiplied replacement drops for BlockBreakEvent");
+        String drops = Files.readString(Path.of(
+                "src/main/java/gg/fotia/enchantment/pipeline/effect/DropActions.java"));
+
+        assertTrue(source.contains("DropActions.modify(context"), "BONUS_DROP must use actual drops");
+        assertTrue(drops.contains("event instanceof BlockBreakEvent block") && drops.contains("drops.enqueue(block, op)"));
+        assertTrue(drops.contains("onDrops(BlockDropItemEvent event)") && drops.contains("batch.event.isCancelled()"));
+        assertTrue(drops.contains("harvest.getItemsHarvested()"));
+        assertTrue(!source.contains(".getDrops(") && !drops.contains(".getBlock().getDrops("),
+                "Never reroll loot or spawn replacements during a cancellable break event");
     }
 }

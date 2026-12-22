@@ -45,6 +45,7 @@ public class CommandManager implements CommandExecutor, TabCompleter {
         register(new InfoCommand(plugin));
         register(new ReloadCommand(plugin));
         register(new GUICommand(plugin));
+        register(new DebugCommand(plugin));
         register(new GiveItemCommand(plugin));
         registerPermissions();
 
@@ -111,6 +112,7 @@ public class CommandManager implements CommandExecutor, TabCompleter {
         registerPermission("fotia.enchantment.give", PermissionDefault.OP);
         registerPermission("fotia.enchantment.enchant", PermissionDefault.OP);
         registerPermission("fotia.enchantment.remove", PermissionDefault.OP);
+        registerPermission("fotia.enchantment.debug", PermissionDefault.OP);
         registerPermission("fotia.enchantment.reload", PermissionDefault.OP);
         registerPermission("fotia.enchantment.gui", PermissionDefault.OP);
         registerPermission("fotia.enchantment.giveitem", PermissionDefault.OP);
@@ -212,7 +214,8 @@ public class CommandManager implements CommandExecutor, TabCompleter {
             sender.sendMessage("/fe list [category] [page] - List enchantments");
             sender.sendMessage("/fe info <enchant_id> - View enchantment info");
             sender.sendMessage("/fe reload - Reload config");
-            sender.sendMessage("/fe gui [guide|admin] - Open encyclopedia/admin GUI");
+            sender.sendMessage("/fe gui [guide|admin] [search] - Open encyclopedia/admin GUI");
+            sender.sendMessage("/fe debug [on [id]|off] - Trace your enchantments");
             sender.sendMessage("/fe giveitem <player> <item_type> [amount] [rarity] - Give custom item");
         }
     }

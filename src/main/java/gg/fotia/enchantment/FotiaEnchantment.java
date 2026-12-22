@@ -2,6 +2,7 @@ package gg.fotia.enchantment;
 
 import gg.fotia.enchantment.command.CommandManager;
 import gg.fotia.enchantment.config.ConfigManager;
+import gg.fotia.enchantment.config.EnchantmentConfig;
 import gg.fotia.enchantment.config.RuntimeConfiguration;
 import gg.fotia.enchantment.config.VanillaConfig;
 import gg.fotia.enchantment.reload.PluginReloadService;
@@ -80,6 +81,7 @@ public class FotiaEnchantment extends JavaPlugin {
         }
 
         // 初始化附魔管理器
+        EnchantmentConfig.initializeMaterialIndex();
         enchantmentManager = new EnchantmentManager(this);
         enchantmentManager.init();
 

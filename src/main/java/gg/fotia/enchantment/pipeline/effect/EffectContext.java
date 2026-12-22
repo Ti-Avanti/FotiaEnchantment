@@ -20,7 +20,21 @@ public class EffectContext {
     private final Map<String, Double> variables;
     private final FotiaEnchantment plugin;
     private boolean stopChain;
+    private boolean skipped;
     private Map<String, Double> variablesView;
+
+    /** 没有可操作对象时不消耗冷却，也不提交带副作用的条件。 */
+    public void skip() {
+        skipped = true;
+    }
+
+    public boolean isSkipped() {
+        return skipped;
+    }
+
+    public Map<String, Object> parameters() {
+        return config == null ? Map.of() : config.getExtraParams();
+    }
 
     public EffectContext(TriggerContext triggerContext,
                          EnchantmentData.ActionConfig config,
@@ -76,6 +90,11 @@ public class EffectContext {
     /**
      * 便捷方法：使用当前变量解析表达式
      */
+    public double amount(double fallback) {
+        String value = getConfigValue();
+        return value == null || value.isBlank() ? getDoubleParam("amount", fallback) : evaluateExpression(value);
+    }
+
     public double evaluateExpression(String expression) {
         return ExpressionParser.evaluate(expression, variables);
     }

@@ -2,7 +2,6 @@ package gg.fotia.enchantment.pipeline.condition.impl;
 
 import gg.fotia.enchantment.pipeline.condition.Condition;
 import gg.fotia.enchantment.pipeline.condition.ConditionContext;
-import org.bukkit.World;
 import gg.fotia.enchantment.core.EnchantmentData;
 import org.bukkit.entity.Player;
 
@@ -31,10 +30,25 @@ public class TimeCondition implements Condition {
             return false;
         }
 
-        World world = player.getWorld();
-        long time = world.getTime();
-        // 白天 0-12300，夜晚 12300-23999
+        return matches(player.getWorld().getTime(), value.strip());
+    }
+
+    public static boolean valid(String value) {
+        if (value == null) return false;
+        if ("day".equalsIgnoreCase(value) || "night".equalsIgnoreCase(value)) return true;
+        if (!value.matches("\\d{1,5}\\s*-\\s*\\d{1,5}")) return false;
+        String[] parts = value.split("\\s*-\\s*");
+        return Integer.parseInt(parts[0]) < 24000 && Integer.parseInt(parts[1]) < 24000;
+    }
+
+    static boolean matches(long time, String value) {
         boolean day = time < 12300 || time >= 23850;
-        return value.equalsIgnoreCase("day") ? day : !day;
+        if ("day".equalsIgnoreCase(value)) return day;
+        if ("night".equalsIgnoreCase(value)) return !day;
+        if (!valid(value)) return false;
+        String[] parts = value.split("\\s*-\\s*");
+        int start = Integer.parseInt(parts[0]);
+        int end = Integer.parseInt(parts[1]);
+        return start <= end ? time >= start && time <= end : time >= start || time <= end;
     }
 }

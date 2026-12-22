@@ -175,6 +175,9 @@ public class ConfigManager {
         if (issues.isEmpty() && appendMissingNaturalOreProtectionConfig(mainConfig)) {
             mainConfig = loadConfig("config.yml", issues);
         }
+        if (issues.isEmpty() && appendMissingRangeConfig(mainConfig)) {
+            mainConfig = loadConfig("config.yml", issues);
+        }
         if (issues.isEmpty() && ensureItemValidityBatchConfig(mainConfig)) {
             mainConfig = loadConfig("config.yml", issues);
         }
@@ -309,6 +312,46 @@ public class ConfigManager {
             plugin.getLogger().warning("无法向 config.yml 追加砂轮配置: " + ex.getMessage());
             return false;
         }
+    }
+
+    private boolean appendMissingRangeConfig(YamlConfiguration config) {
+        if (config == null || config.contains("mining.range.max-wait-ticks")) return false;
+        Path path = new File(plugin.getDataFolder(), "config.yml").toPath();
+        try (InputStream stream = plugin.getResource("config.yml")) {
+            if (stream == null) return false;
+            YamlConfiguration defaults = YamlConfiguration.loadConfiguration(
+                    new java.io.InputStreamReader(stream, StandardCharsets.UTF_8));
+            ConfigurationSection limits = defaults.getConfigurationSection("mining.range");
+            if (limits == null) return false;
+            List<String> lines = new ArrayList<>(Files.readAllLines(path, StandardCharsets.UTF_8));
+            for (int i = 0; i < lines.size(); i++) {
+                if (!lines.get(i).matches("^mining:\\s*(#.*)?$")) continue;
+                if (config.contains("mining.range")) {
+                    for (int j = i + 1; j < lines.size(); j++) {
+                        String line = lines.get(j);
+                        if (line.isBlank() || line.stripLeading().startsWith("#")) continue;
+                        if (!line.startsWith(" ")) break;
+                        if (!line.matches("^  range:\\s*(#.*)?$")) continue;
+                        lines.add(j + 1, "    max-wait-ticks: " + limits.getInt("max-wait-ticks"));
+                        Files.write(path, lines, StandardCharsets.UTF_8);
+                        return true;
+                    }
+                    return false;
+                }
+                List<String> additions = new ArrayList<>();
+                additions.add("  # 范围操作的全局安全上限，超出每批限额时分批继续。");
+                additions.add("  range:");
+                for (String key : limits.getKeys(false)) {
+                    additions.add("    " + key + ": " + limits.getInt(key));
+                }
+                lines.addAll(i + 1, additions);
+                Files.write(path, lines, StandardCharsets.UTF_8);
+                return true;
+            }
+        } catch (IOException ex) {
+            plugin.getLogger().warning("无法向 config.yml 写入范围上限: " + ex.getMessage());
+        }
+        return false;
     }
 
     private boolean appendMissingNaturalOreProtectionConfig(YamlConfiguration config) {

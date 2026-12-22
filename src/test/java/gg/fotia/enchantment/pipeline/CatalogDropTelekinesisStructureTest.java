@@ -13,15 +13,15 @@ class CatalogDropTelekinesisStructureTest {
     @Test
     void dropTelekinesisConsumesOriginalDropsBeforeAddingToInventory() throws IOException {
         String source = Files.readString(Path.of(
-                "src/main/java/gg/fotia/enchantment/pipeline/effect/impl/CatalogEffect.java"));
+                "src/main/java/gg/fotia/enchantment/pipeline/effect/DropActions.java"));
+        String items = Files.readString(Path.of(
+                "src/main/java/gg/fotia/enchantment/pipeline/effect/impl/ItemOperations.java"));
 
-        assertTrue(source.contains("handleDropPickup"),
-                "DROP_TELEKINESIS must use a dedicated drop pickup path instead of cloning items blindly");
-        assertTrue(source.contains("blockBreakEvent.setDropItems(false)"),
-                "DROP_TELEKINESIS must cancel original BlockBreakEvent drops before adding them to inventory");
-        assertTrue(source.contains("dropEvent.getItemDrop().remove()"),
-                "DROP_TELEKINESIS must remove the original dropped item entity after pickup");
-        assertTrue(source.contains("dropInventoryOverflow"),
-                "DROP_TELEKINESIS must drop only inventory overflow instead of duplicating the full stack");
+        assertTrue(items.contains("DropActions.pickup(context)"));
+        assertTrue(source.contains("!item.isValid()") && source.contains("cancelled.isCancelled()"));
+        assertTrue(source.contains("if (overflow.isEmpty())") && source.contains("item.remove()"));
+        assertTrue(source.contains("item.setItemStack(remaining)"));
+        assertTrue(!items.contains("getTriggerContext().getItem()"),
+                "Missing drops must never fall back to modifying the tool in hand");
     }
 }

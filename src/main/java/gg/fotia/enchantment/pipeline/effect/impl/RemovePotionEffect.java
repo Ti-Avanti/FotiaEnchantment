@@ -1,5 +1,6 @@
 package gg.fotia.enchantment.pipeline.effect.impl;
 
+import gg.fotia.enchantment.pipeline.MaterialFilter;
 import gg.fotia.enchantment.pipeline.effect.Effect;
 import gg.fotia.enchantment.pipeline.effect.EffectContext;
 import org.bukkit.entity.Player;
@@ -22,14 +23,14 @@ public class RemovePotionEffect implements Effect {
         Player player = context.getTriggerContext().getPlayer();
         if (player == null) return;
 
-        String potionName = context.getExtraParam("potion");
-        if (potionName == null || potionName.isEmpty()) return;
-
-        PotionEffectType type = AddPotionSelfEffect.resolvePotionType(potionName);
-        if (type == null) return;
-
-        if (player.hasPotionEffect(type)) {
-            player.removePotionEffect(type);
+        boolean removed = false;
+        for (String name : MaterialFilter.values(context.parameters(), "potion", "potions")) {
+            PotionEffectType type = AddPotionSelfEffect.resolvePotionType(name);
+            if (type != null && player.hasPotionEffect(type)) {
+                player.removePotionEffect(type);
+                removed = true;
+            }
         }
+        if (!removed) context.skip();
     }
 }

@@ -31,7 +31,7 @@ layout:
   - "EEEEEEEEE"
   - "EEEEEEEEE"
   - "EEEEEEEEE"
-  - "P###X###N"
+  - "PSF#X#H#N"
 
 # 角色绑定。修改字符时，需要同时修改 layout 中对应字符，否则该功能槽位不会出现。
 # EN: Role bindings. When changing a character, update the matching layout character or the functional slot will not appear.
@@ -45,12 +45,28 @@ roles:
   category-universal: "U"
   enchantments: "E"
   previous-page: "P"
+  search: "S"
+  rarity-filter: "F"
+  held-filter: "H"
   close: "X"
   next-page: "N"
 
 # 各角色的显示物品配置。功能槽位的交互逻辑由角色名决定，material 只影响显示外观。
 # EN: Display item configuration for each role. Interaction logic is decided by the role name; material only changes appearance.
 items:
+  # 搜索与筛选按钮可使用 {query}、{rarity}、{held} 和 {count}。
+  search:
+    material: COMPASS
+    name: "lang:guide-gui.search"
+    lore: ["lang:guide-gui.search-hint", "lang:guide-gui.filter-count"]
+  rarity-filter:
+    material: AMETHYST_SHARD
+    name: "lang:guide-gui.rarity-filter"
+    lore: ["lang:guide-gui.rarity-filter-hint", "lang:guide-gui.filter-count"]
+  held-filter:
+    material: IRON_PICKAXE
+    name: "lang:guide-gui.held-filter"
+    lore: ["lang:guide-gui.held-filter-hint", "lang:guide-gui.filter-count"]
   background:
     material: BLACK_STAINED_GLASS_PANE
     name: "<!i><dark_gray> "

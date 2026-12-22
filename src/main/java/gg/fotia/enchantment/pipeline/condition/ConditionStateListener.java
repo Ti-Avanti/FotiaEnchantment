@@ -55,7 +55,8 @@ public final class ConditionStateListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamageByEntity(EntityDamageByEntityEvent event) {
-        if (event.getFinalDamage() <= 0.0D || !(event.getEntity() instanceof LivingEntity target)) {
+        if (plugin.getEffectPipeline().getTimedEffects().isSecondaryDamage()
+                || event.getFinalDamage() <= 0.0D || !(event.getEntity() instanceof LivingEntity target)) {
             return;
         }
         Player attacker = resolveAttacker(event);
@@ -76,6 +77,7 @@ public final class ConditionStateListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerDeath(PlayerDeathEvent event) {
         plugin.getEffectPipeline().getSpeedBoosts().clear(event.getEntity());
+        plugin.getEffectPipeline().getTimedEffects().clear(event.getEntity());
         UUID playerId = event.getEntity().getUniqueId();
         LastDamageTracker.clear(playerId);
         KillStreakCondition.resetStreak(playerId);
@@ -85,12 +87,14 @@ public final class ConditionStateListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerQuit(PlayerQuitEvent event) {
         plugin.getEffectPipeline().getSpeedBoosts().clear(event.getPlayer());
+        plugin.getEffectPipeline().getTimedEffects().clear(event.getPlayer());
         UUID playerId = event.getPlayer().getUniqueId();
         LastDamageTracker.clear(playerId);
         KillStreakCondition.resetStreak(playerId);
         ConsecutiveHitsCondition.reset(playerId);
         CooldownCheckCondition.clearPlayer(playerId);
         cooldownManager.clearPlayer(playerId);
+        plugin.getEffectPipeline().getDebug().clear(playerId);
     }
 
     private Player resolveAttacker(EntityDamageByEntityEvent event) {

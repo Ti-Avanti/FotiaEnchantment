@@ -35,7 +35,7 @@ rarity-not-found: "{prefix}<!i><red>未知稀有度 <gold>{rarity}</gold>"
 
 # 命令消息
 # EN: Command messages
-command-help: "{prefix}<!i><gold>命令: <yellow>/fe list [分类] [页码]</yellow><gray>, <yellow>/fe info <附魔ID></yellow><gray>, <yellow>/fe gui [guide|admin]</yellow><gray>, <yellow>/fe reload</yellow>"
+command-help: "{prefix}<!i><gold>命令: <yellow>/fe list [分类] [页码]</yellow><gray>, <yellow>/fe info <附魔ID></yellow><gray>, <yellow>/fe gui [guide|admin] [search]</yellow><gray>, <yellow>/fe debug</yellow><gray>, <yellow>/fe reload</yellow>"
 give-success: "{prefix}<!i><green>已给予 <gold>{player}</gold> 附魔书: <gold>{enchant_name} {level}</gold>"
 admin-gui-give-book-success: "{prefix}<!i><green>已获得附魔书: <gold>{enchant_name} {level}</gold>"
 give-item-success: "{prefix}<!i><green>已给予 <gold>{player}</gold> 道具: <gold>{item_name}</gold> x{amount}"
@@ -85,3 +85,17 @@ reload-in-progress: "{prefix}<!i><yellow>已有配置更新正在进行，请稍
 reload-failed: "{prefix}<!i><red>配置更新失败，请查看控制台。"
 
 dependency-incompatible: "<!i><red>FotiaEnchantment 无法启用：Minecraft {minecraft} 需要 PacketEvents {required} 或更新版本，当前版本为 {installed}。请更新前置后重启服务器。</red>"
+
+# 附魔调试与图鉴搜索
+debug-usage: "{prefix}<!i><yellow>用法 /fe debug [on [附魔ID]|off]"
+debug-on: "{prefix}<!i><yellow>已开启附魔调试 · {enchant_id}"
+debug-off: "{prefix}<!i><yellow>已关闭附魔调试"
+debug-success: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <green>已执行 {detail}"
+debug-condition: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>条件未通过 · {detail}"
+debug-cooldown: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>冷却剩余 {detail} tick"
+debug-skipped: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>无可用目标或效果 · {detail}"
+debug-budget: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>本刻动作数量已达上限"
+debug-protected: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>当前位置禁止附魔效果"
+debug-error: "<!i><dark_gray>[<aqua>{trigger}<gray> · <gold>{enchant_id}<dark_gray>] <yellow>执行出错 · {detail}"
+guide-search-prompt: "{prefix}<!i><yellow>请在 30 秒内输入附魔名或 ID，输入 cancel 返回。此次输入不会发送到公屏。"
+guide-search-timeout: "{prefix}<!i><yellow>图鉴搜索已超时，聊天已恢复。"

@@ -30,7 +30,7 @@ explosive_arrow:
 homing_arrow:
   name: "追踪之矢"
   description:
-    - "箭矢自动追踪最近的敌人"
+    - "射箭時有機率追蹤前方可見的怪物或非隊友玩家。"
 
 frost_shield:
   name: "霜盾"
@@ -40,7 +40,7 @@ frost_shield:
 thorn_nova:
   name: "荆棘新星"
   description:
-    - "被攻击时对周围敌人造成反伤"
+    - "附近至少有兩名其他玩家時，受擊有機率引發爆炸並反擊。"
 
 vitality_spring:
   name: "生命涌泉"
@@ -182,7 +182,7 @@ flare_shot:
 frost_arrow:
   name: "霜寒箭"
   description:
-    - "弹射物命中时有概率减速目标。"
+    - "箭矢造成傷害時有機率緩速目標並追加傷害。"
 
 storm_bolt:
   name: "雷暴弩矢"
@@ -397,7 +397,7 @@ timber_surge:
 crop_blessing:
   name: "作物祝福"
   description:
-    - "收获作物时有概率获得额外掉落。"
+    - "右鍵收穫漿果等作物時有機率獲得額外掉落。"
 
 stone_eater:
   name: "啮石者"
@@ -457,7 +457,7 @@ silk_heat:
 gardener_grace:
   name: "园丁恩典"
   description:
-    - "催熟作物时有概率强化收获。"
+    - "施用骨粉時有機率讓作物額外生長。"
 
 excavator_rhythm:
   name: "掘进节拍"

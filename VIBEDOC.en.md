@@ -1,19 +1,19 @@
-# FotiaEnchantment v1.1.20 · Enchantment configuration guide for AI and server owners
+# FotiaEnchantment · Enchantment configuration and AI authoring guide (v1.2.0)
 
-Use this guide on its own. Pick an event, check its target, block and values, then copy an action with its parameters. The IDs match the v1.1.20 registries. The tables identify event restrictions, integrations and hooks that need external callers.
+Choose an event, check its targets, blocks and values, then use the action tables to set parameters. This guide covers 162 triggers, 156 conditions and 292 actions. If you are upgrading, install the v1.2.0 JAR before using the new parameters.
 
-[3×3×3 mining](#mining) · [Fields](#schema) · [Cooldowns and formulas](#rules) · [162 triggers](#triggers) · [155 conditions](#conditions) · [21 direct actions](#direct) · [270 combined actions](#combined) · [Language and placeholders](#lore) · [Full templates](#templates) · [Vanilla overrides](#vanilla) · [Checks](#checks)
+[3×3×3 mining](#mining) · [Schema](#schema) · [Cooldowns and formulas](#rules) · [162 triggers](#triggers) · [156 conditions](#conditions) · [22 direct actions](#direct) · [270 combined actions](#combined) · [Language and placeholders](#lore) · [Templates](#templates) · [Vanilla overrides](#vanilla) · [Troubleshooting](#checks)
 
 **Output** Normally provide one enchantment file and two locale entries. Paths are relative to `plugins/FotiaEnchantment/` on the server or `src/main/resources/` in source. Label each YAML block with its path. Merge just the matching ID into existing locale files. Change other settings or code only on request.
 
 <a id="mining"></a>
 ## Mine a 3×3×3 cube
 
-Use `MINE_BLOCK` with `AREA_BREAK` and `radius: 1` under `actions`. The block in the break event is the center. The selection extends one block in each direction on all three axes, for up to 27 positions including the center. Facing does not move the center. When mining a wall, the near layer may already be air.
+Use `AREA_BREAK` with `radius: 1` on `MINE_BLOCK`. Vanilla handles the center. After a successful break the plugin starts on up to 26 neighbors the next tick. The cube extends one block along each axis. The layer facing you may already be air.
 
 ### Complete tool enchantment
 
-This example attempts an area break on each mined block. Table and trade acquisition are off. `anvil: true` allows anvil application. Save as `enchantments/tools/quarry_cube.yml`.
+The pickaxe below activates on stone, deepslate or ores. Each neighbor has to pass the action’s own filter as well. `anvil: true` enables anvil application. Save as `enchantments/tools/quarry_cube.yml`.
 
 ```yaml
 id: quarry_cube
@@ -34,10 +34,19 @@ codex-pools: {}
 effects:
   - trigger: MINE_BLOCK
     cooldown: 0
-    conditions: []
+    conditions:
+      - type: event_block_is
+        blocks: [STONE, DEEPSLATE, "*_ORE"]
     actions:
       - type: AREA_BREAK
+        shape: CUBE
         radius: 1
+        allowed-blocks: [STONE, DEEPSLATE, "*_ORE"]
+        excluded-blocks: [DEEPSLATE_DIAMOND_ORE]
+        excluded-block-groups: [CONTAINERS, SHULKER_BOX]
+        same-material: false
+        require-correct-tool: true
+        max-blocks: 26
 ```
 
 `lang/zh_cn/enchantments.yml`
@@ -46,7 +55,7 @@ effects:
 quarry_cube:
   name: "方域采掘"
   description:
-    - "挖掘时尝试破坏以目标方块为中心的 3×3×3 区域。"
+    - "挖掘石头、深板岩或矿石时，连带开采 3×3×3 内符合过滤条件的方块，跳过周围的深层钻石矿石。"
 ```
 
 `lang/en_us/enchantments.yml`
@@ -55,7 +64,7 @@ quarry_cube:
 quarry_cube:
   name: "Quarry Cube"
   description:
-    - "Try to mine a 3×3×3 cube centered on the block you break."
+    - "Mining stone, deepslate or ores also mines eligible blocks in a 3×3×3 cube, sparing nearby deepslate diamond ore."
 ```
 
 **Applying it to a pickaxe** Save the file and translations, run `/fe reload` and wait for success. A player with `fotia.enchantment.enchant` can hold an eligible pickaxe in the main hand and run `/fe enchant quarry_cube 1`. An administrator with `fotia.enchantment.give` can run `/fe give <player> quarry_cube 1` to enchant the online player's main-hand item. Both commands check item eligibility and enchantment limits.
@@ -64,26 +73,31 @@ quarry_cube:
 
 | Action | Selection at radius 1 | Omitted radius |
 | --- | --- | --- |
-| `BLOCK_BREAK` | Center block only. Ignores radius | Center only |
-| `AREA_BREAK` | 3×3×3 cube, 27 positions | Radius 2, 5×5×5, 125 positions |
+| `BLOCK_BREAK` | Center only. Skipped when already broken | Center only |
+| `AREA_BREAK` | `CUBE` covers 27 positions, `PLANE` covers 9, `TUNNEL` covers 9 per layer | Radius 2, default shape `CUBE` |
 | `SPHERE_BREAK` | Center and six face neighbors, 7 positions | Radius 2, 33 positions |
 | `LINE_BREAK` | Vertical line along world Y, 3 positions | Radius 2, 5 vertical positions |
 | `VEIN_MINE` | Follows adjacent matching materials using `max-blocks` | Up to 16 additional breaks |
 
-- Each `AREA` side measures `2 × radius + 1`. Integer radius is clamped to zero or above. Radius 3 visits 343 positions. Materials can differ. Air, protection cancellations and tool state affect results. There are no fields for a forward offset, separate dimensions, automatic container exclusions, face orientation or one durability charge per action.
-- Each break is attempted as the player. The original event block is included and is not explicitly skipped. Protection plugins can cancel individual breaks. Drops and durability may be processed per block. Synchronous reentry for the same player and trigger is blocked, but other triggers can still fire. Avoid overlapping area and vein effects.
-- Ordinary events scan both hands and armor. `mainhand_is` checks an exact main-hand material but cannot prove which slot supplied an enchantment. `standing_on_block` checks below the player and `looking_at_block` uses a ray trace. Neither filters each position in `AREA_BREAK`.
+- Side length for `AREA_*` is `2 × radius + 1`. `PLANE` is perpendicular to the player’s facing. `TUNNEL` starts at that plane and extends forward for `depth` layers, defaulting to the side length. Pitch beyond 45° up or down selects the vertical axis. Otherwise the horizontal facing is used. Radius 1 and depth 4 cover up to 36 positions.
+- `event_block_is.blocks` checks the event block. `standing_on_block` checks underfoot and `looking_at_block` checks the line of sight. Combine `allowed-blocks` and `allowed-block-groups` as a union. Omitting both allows everything. `excluded-blocks` and `excluded-block-groups` take precedence. Use exact names or one wildcard at either end, such as `"OAK_*"` or `"*_ORE"`. Groups include `ORES` (including ancient debris), `LOGS` (including wood, stems and hyphae), `CROPS`, `CONTAINERS` and `SHULKER_BOX` (all colors). Replacement, replanting and drop actions share these filters.
+- `same-material` restricts neighbors to the center material. It defaults to true for veins and false elsewhere. `require-correct-tool` defaults to false. Enable it to check harvest tier when needed and require a speed advantage on hand-harvestable blocks. `durability-reserve` defaults to 0 and stops extra operations at the remaining durability threshold. Changing tools, slots or worlds, or reloading the plugin, stops the job.
+- `max-blocks` counts successful operations per job. The original break does not use this allowance. Each position is checked for height, loaded chunk, region ownership, world border and any active WorldGuard protection. Breaks use the player’s normal drop and durability rules. Protected positions are skipped. Extra breaks cannot recursively expand the area, but their drops can still trigger actions.
+- Limits live in `config.yml` under `mining.range`. Defaults are `max-radius: 8`, `max-depth: 32` and `max-blocks: 512`. Each job processes up to `blocks-per-tick: 32` successes and scans up to `checks-per-tick: 512` positions per tick, deferring the rest. Regular events scan both hands and armor. `mainhand_is` checks only the main-hand material.
+- Mining and replanting reserve an estimated action budget before each batch. Jobs wait at most `max-wait-ticks: 20` consecutive ticks when the remaining budget is insufficient. Set 0 to stop immediately. Keep `performance.max-effects-per-tick` large enough to cover one block’s entire action chain, including drop and durability events.
 
-**Sneak for single-block mining** Replace `conditions: []` in the same effect block with the following list. Sneaking skips the added action and leaves the original break to the game. Update both descriptions accordingly.
+**Sneak to mine a single block.** Keep the block condition above and append the following `none_of` entry. Sneaking disables only the extra action.
 
 ```yaml
 conditions:
+  - type: event_block_is
+    blocks: [STONE, DEEPSLATE, "*_ORE"]
   - type: none_of
     conditions:
       - type: is_sneaking
 ```
 
-**Vein mining** For matching ores only, replace `effects` with this block. Diagonal neighbors count, and the search can extend beyond the first cube.
+**Veins and logs.** This `MINE_ORE` rule searches all 26 neighbors, including diagonals, expanding only from successful breaks. Use `MINE_BLOCK` with `allowed-block-groups: [LOGS]` to fell connected logs. Mixed veins require `same-material: false` and an explicit allowlist.
 
 ```yaml
 effects:
@@ -91,15 +105,19 @@ effects:
     cooldown: 20
     actions:
       - type: VEIN_MINE
+        allowed-block-groups: [ORES]
+        same-material: true
+        skip-player-placed: true
+        durability-reserve: 2
         max-blocks: "{level} * 4 + 2"
 ```
 
 ### Drops and collection
 
-- `BLOCK_ITEM_DROP` provides actual dropped entities. Apply `SMELT`, `BONUS_DROP` and `DROP_TELEKINESIS` in that order. Collect last. Overflow drops on the ground. Choose just one of `DROP_AUTO_PICKUP` and `DROP_TELEKINESIS`.
-- `MINE_BLOCK`, `MINE_ORE` and other block break events also support these actions. They check whether drops are allowed and can suppress vanilla drops while replacing or collecting them. Later actions may see no drops. Avoid processing the same batch at both stages.
+- `BLOCK_ITEM_DROP` supplies real item entities. Run `SMELT`, `BONUS_DROP` and `DROP_TELEKINESIS` in order so each step sees the previous result. `allowed-items` and `excluded-items` check the current stack. Block filters check the original block. Put either `DROP_AUTO_PICKUP` or `DROP_TELEKINESIS` last. `overflow: DROP` leaves excess at the drop location. `PLAYER` moves it to the player’s feet.
+- Break triggers such as `MINE_BLOCK` queue operations until actual drops appear. Canceled breaks, disabled drops and empty results create no extra items. Avoid processing the same loot at both stages. `HARVEST` edits the right-click harvest list, for example sweet berries. Kill events can edit death drops except those of players.
 - `BONUS_DROP` reads `multiplier` first. Without it the factor is `1 + max(0, value)`. `value: 1` doubles drops while `multiplier: 1` leaves them unchanged. A multiplier at or below 1 skips the action. Each stack rounds up and caps at its stack limit. Exclusions match the source material. `excluded-block-groups: [SHULKER_BOX]` covers all colors. Exclusions only block multiplication, leaving breaking and collection unaffected.
-- `mining.natural-ore-protection.enabled` in `config.yml` defaults to true. Marked player-placed ores skip `MINE_ORE`, `BLOCK_ITEM_DROP` and `BONUS_DROP`. The default `tracked-materials` include `"*_ORE"` and `ANCIENT_DEBRIS`. This setting does not filter the full `MINE_BLOCK` selection.
+- `mining.natural-ore-protection.enabled` in `config.yml` defaults to true. Marked player-placed ores skip `MINE_ORE`, `BLOCK_ITEM_DROP` and `BONUS_DROP`. The default tracker covers `"*_ORE"` and `ANCIENT_DEBRIS`. Add `skip-player-placed: true` to an area action to skip marked positions. Untracked ordinary stone can still break.
 
 ```yaml
 effects:
@@ -109,18 +127,21 @@ effects:
         value: 15
     actions:
       - type: SMELT
+        recipes: {COBBLESTONE: SMOOTH_STONE}
       - type: BONUS_DROP
         multiplier: 2
         excluded-blocks: [ANCIENT_DEBRIS]
         excluded-block-groups: [SHULKER_BOX]
       - type: DROP_TELEKINESIS
+        allowed-items: [SMOOTH_STONE, "*_INGOT"]
+        overflow: DROP
 ```
 
-This example gives the entire group a 15% chance. To roll for multiplication alone, give it a separate effect block and plan collection order.
+The whole group shares a 15% chance. Move `conditions` inside `BONUS_DROP` to roll for the bonus alone and still run smelting and collection in order.
 
-**Exclusions for bonus drops** Use one spelling for each setting. Aliases for `excluded-blocks` are `exclude-blocks`, `excluded-materials` and `exclude-materials`. Aliases for `excluded-block-groups` are `exclude-block-groups`, `excluded-groups` and `exclude-groups`. The supported group covers all shulker boxes and accepts `SHULKER_BOX`, `SHULKER` or `SHULKER_BOXES`.
+**Filter aliases.** `excluded-blocks` accepts `exclude-blocks`, `excluded-materials` and `exclude-materials`. `excluded-block-groups` accepts `exclude-block-groups`, `excluded-groups` and `exclude-groups`. `SHULKER` and `SHULKER_BOXES` are aliases for `SHULKER_BOX`.
 
-**Direct `SMELT` conversions** The action checks the dropped item type and leaves unlisted materials unchanged. The item operation `AUTO_SMELT` supports a smaller set.
+**Smelting map.** `SMELT` and `*_AUTO_SMELT` share the table below. `recipes` adds or overrides individual input materials. Unmatched items stay unchanged. Conversion preserves count and skips stacks larger than the output stack limit.
 
 | Dropped item | Result |
 | --- | --- |
@@ -191,22 +212,48 @@ effects:
         at: TARGET
 ```
 
-1. Pick one trigger per block. Omit `conditions` or use `[]` for no extra checks. All top-level conditions must pass. Roll probability with `type: chance`. A root-level `chance` or a list of `conditions` inside an action does not gate execution.
-2. Actions run in list order. Put parameters beside `type` and `value`. The loader does not unpack `extra-params`. Use separate blocks for independent rolls or cooldowns. One event can match multiple triggers.
-3. `cooldown` defaults to 0 and is keyed by player, enchantment ID and block index. Resolve an exact entry in `cooldown-levels`, then `cooldown-formula` rounded to nonnegative ticks, then the fixed value. Levels 1, 2 and 3 above yield 100, 80 and 60 ticks. Cooldown skips the block. Even an action returning with no visible result can start it.
-4. Ordinary events scan both hands and four armor slots. `HOLD` checks the main hand and `WEAR` checks armor by slot. The item for `item_*` checks may differ from the slot carrying the enchantment. With WorldGuard the pipeline checks `fotia-enchant-deny` at the player first. Protection at a selected block depends on the action and protection plugin.
-5. Bound frequent effects and add cooldowns where appropriate. The `performance.max-effects-per-tick` budget in `config.yml` counts actions. The default is 50 actions per tick. If the remaining budget cannot cover the entire block, the block is skipped. A single action can still process many blocks. At normal speed 20 ticks equal a second. Two HP equal one heart.
+1. Each effect block has one trigger. Its `conditions` run once and gate the entire group. An action’s own `conditions` gate only that action. Omit them or use `[]` for no restrictions. All entries in a list must pass. Use `type: chance` for a probability.
+2. Action conditions are checked before executing eligible actions in list order. Put parameters alongside `type`. Use separate blocks for separate cooldowns. Gate an action by level with `expression_true`, for example `"{level} >= 2"`.
+3. `cooldown` defaults to 0 per player, enchantment ID and block index. An exact `cooldown-levels` entry wins over `cooldown-formula` rounded to nonnegative ticks, followed by the fixed value. Levels 1–3 in the example give 100, 80 and 60 ticks. A `cooldown-group` shares one timer across blocks or enchantments on the same player. The first block to run sets the duration. No timer starts when every action fails its conditions or explicitly skips. Scheduled jobs count when accepted.
+4. Regular events scan both hands and armor. `HOLD` checks the main hand and `WEAR` checks individual armor slots. `item_*` checks the event item, which can differ from the source of the enchantment. When WorldGuard is active the plugin checks `fotia-enchant-deny` at the player and checks individual positions for area operations.
+5. `performance.max-effects-per-tick` in `config.yml` defaults to 50. Eligible actions reserve budget together. Insufficient budget skips the group. Area actions also follow `mining.range`. Normally 20 ticks equal one second and 2 health points equal one heart.
 
-### Reading the bundled examples
+### Active skills, armor changes and bundled defaults
 
-These details in the v1.1.20 examples are easy to misapply. The loader checks IDs, but some parameter and event mismatches can pass validation.
+`INTERACT_BLOCK` defaults to `interaction: BLOCK`. `AIR` accepts a main-hand item used on air. `BOTH` accepts both interactions. `CHANGE_ARMOR` defaults to `armor-change: ANY` for the usual equipment scan. `EQUIP` checks only the incoming item and `UNEQUIP` only the outgoing one. A swap can match the old item and then the new one.
+
+Right-clicking air grants a temporary shield in this example. Level two unlocks cleansing. The sneak speed boost shares a 100-tick cooldown with the shield.
+
+```yaml
+effects:
+  - trigger: INTERACT_BLOCK
+    interaction: AIR
+    cooldown-group: ward
+    cooldown: 100
+    actions:
+      - {type: SELF_SHIELD, value: "2 * {level}", cap: 8, duration: 60}
+      - type: REMOVE_POTION
+        potions: [POISON, SLOWNESS]
+        conditions:
+          - {type: expression_true, expression: "{level} >= 2"}
+  - trigger: SNEAK_START
+    cooldown-group: ward
+    cooldown: 100
+    actions:
+      - {type: ADD_POTION_SELF, potion: SPEED, duration: 60, amplifier: 0}
+```
+
+Night Runner and Crop Blessing benefit from fixes to time checks and harvest handling without changing their YAML. For the other seven entries, the plugin loads the corrected `effects` in memory only if the entire list matches the previous default. It leaves files on disk unchanged. If validation flags a custom effect, use the table below to update it.
 
 | File | Actual behavior and suggested usage |
 | --- | --- |
-| `armor/thorn_nova.yml` | `players_nearby` counts other players and reads `radius`, `min` and `max`. It ignores `min-count: 2`. Use `min: 2` to require two other players. The `TRUE_DAMAGE` action here affects only the current living target. |
-| `universal/night_runner.yml` | `time` recognizes `day`. Every other nonempty value selects the night window of 12300–23849. It never parses `"13000-23000"` as a custom interval. Write `night` explicitly. |
-| `ranged/frost_arrow.yml`, `ranged/piercing_gust.yml` | `PROJECTILE_HIT_ENTITY` supplies a hit event. Direct `DAMAGE_ADD` cannot modify damage here. For arrow damage, use `BOW_ATTACK` or `CROSSBOW_ATTACK` according to the weapon and check event priority. Keep on-hit potions and launch effects separate. |
-| `universal/xp_boost.yml` | `GAIN_XP` supplies an XP change event. `DAMAGE_MULTIPLY` requires a damage event and cannot scale XP. The current action catalog has no XP multiplier. |
+| `armor/thorn_nova.yml` | `players_nearby` uses `min: 2` for at least two other players. `TRUE_DAMAGE` acts on the current living target. |
+| `universal/night_runner.yml` | `time` accepts inclusive ranges, including `"23000-1000"` across midnight. |
+| `ranged/frost_arrow.yml` and `ranged/piercing_gust.yml` | Apply bonus damage on the bow or crossbow damage event. Piercing Gust pushes away from the shooter. |
+| `universal/xp_boost.yml` | `GAIN_XP` uses `XP_MULTIPLY` to add 25% per level. |
+| `ranged/homing_arrow.yml` | Steers toward eligible targets ahead every tick from launch, using a turn rate of 0.68. |
+| `tools/crop_blessing.yml` and `tools/gardener_grace.yml` | The first multiplies actual `HARVEST` items. The second adds growth stages during fertilization with `BLOCK_AGE_CROP`. |
+| `tools/quarry_echo.yml` | `event_block_is` matches the block being mined. |
 
 ### Numbers and predicates
 
@@ -251,10 +298,10 @@ effects:
 ```
 
 - The target column means a living-entity reference can be supplied. It can be absent or already dead. For live targets choose an appropriate damage or attack event and check `target_exists` for presence. Kill victims are typically dead.
-- Prefer `MELEE_ATTACK` or `TAKE_DAMAGE` for changing or cancelling current damage. Many specialized damage triggers observe events at MONITOR priority. Use those for feedback or secondary effects. `TAKE_DAMAGE` has no attacker target. `THORNS` reads the direct damager from the event.
+- `MELEE_ATTACK` and `TAKE_DAMAGE` run at `HIGHEST` priority. `TAKE_DAMAGE` has no attacker in its context. `THORNS` reads the damage source from the event.
 - The `DODGE`, `BUY_ITEM` and `SELL_ITEM` triggers require explicit calls from other logic. Installing this plugin alone does not supply those dodge and shop events. The names `DODGE`, `HEAL` and `SMELT` have separate meanings under `actions`.
 - The item column identifies the context item available to `item_*` conditions. An arrow indicates a fallback. Equipment scans are separate. Use the first column as the `trigger` field, adding a dash and a space for a new list entry.
-- `MELEE_ATTACK` and `TAKE_DAMAGE` run at `HIGHEST`. Many others, including bow and crossbow damage, run at `MONITOR`. Damage changes at that point can conflict with other plugins. Trigger examples show the available data. Check event ordering on the target server as well.
+- `BOW_ATTACK` and `CROSSBOW_ATTACK` modify damage at `HIGH` priority using the weapon recorded on the arrow. Switching items after shooting cannot apply the new weapon to an earlier arrow. `PROJECTILE_HIT_ENTITY` provides hit details. Modifying damage requires a damage event.
 
 ### Melee and ranged attacks
 
@@ -266,8 +313,8 @@ effects:
 | `trigger: MELEE_ATTACK_WHILE_AIRBORNE` | Melee without support underfoot | `EntityDamageByEntityEvent` | Possible | Main hand | Final damage / fall distance |
 | `trigger: MELEE_ATTACK_SWEEP` | Each sweep damage event | `EntityDamageByEntityEvent` | Possible | Main hand | Final damage / nearby living count |
 | `trigger: MELEE_ATTACK_COMBO` | Repeated melee against one target. Resets to 1 after a gap over 3 s or a target change | `EntityDamageByEntityEvent` | Possible | Main hand | Final damage / hit count |
-| `trigger: BOW_ATTACK` | Arrow-like damage while the shooter holds a bow in either hand | `EntityDamageByEntityEvent` | Possible | Matching weapon in hand | Final damage / shooter-to-arrow distance |
-| `trigger: CROSSBOW_ATTACK` | Arrow-like damage while the shooter holds a crossbow in either hand | `EntityDamageByEntityEvent` | Possible | Matching weapon in hand | Final damage / shooter-to-arrow distance |
+| `trigger: BOW_ATTACK` | Bow arrow deals damage | `EntityDamageByEntityEvent` | Yes | Firing bow | Final damage / shooter-to-arrow distance |
+| `trigger: CROSSBOW_ATTACK` | Crossbow arrow deals damage | `EntityDamageByEntityEvent` | Yes | Firing crossbow | Final damage / shooter-to-arrow distance |
 | `trigger: TRIDENT_ATTACK` | Thrown trident deals damage | `EntityDamageByEntityEvent` | Possible | Trident | Final damage / distance to trident |
 | `trigger: BOW_SHOOT` | Fire a bow | `EntityShootBowEvent` | — | Firing weapon | Bow force / 0 |
 | `trigger: CROSSBOW_SHOOT` | Fire a crossbow | `EntityShootBowEvent` | — | Firing weapon | 1 / 0 |
@@ -331,13 +378,13 @@ effects:
 | `trigger: BLOCK_ITEM_DROP` | Block produces item entities, subject to placed-ore protection | `BlockDropItemEvent` | — | Main hand | Item entity count / 0 |
 | `trigger: PLACE_BLOCK` | Place a block | `BlockPlaceEvent` | — | Event item | 1 / 0 |
 | `trigger: BREAK_SPAWNER` | Break a spawner | `BlockBreakEvent` | — | Main hand | 1 / 0 |
-| `trigger: INTERACT_BLOCK` | Right-click a block | `PlayerInteractEvent` | — | Event item | 1 / 0 |
+| `trigger: INTERACT_BLOCK` | Right-click a block. Set `interaction` to BLOCK, AIR or BOTH | `PlayerInteractEvent` | — | Event item | 1 / 0 |
 
 ### Farming and animals
 
 | Trigger YAML | When it fires | Source | Target | Item | `{value}` / `{alt_value}` |
 | --- | --- | --- | --- | --- | --- |
-| `trigger: HARVEST` | Harvest by interaction, such as picking berries | `PlayerHarvestBlockEvent` | — | Main hand | 1 / 0 |
+| `trigger: HARVEST` | Right-click harvest with the actual harvested stacks | `PlayerHarvestBlockEvent` | — | Main hand | 1 / 0 |
 | `trigger: HARVEST_TREE` | Break a block whose name contains _LOG, _STEM, _WOOD or _HYPHAE | `BlockBreakEvent` | — | Main hand | 1 / 0 |
 | `trigger: BONEMEAL_CROP` | Fertilize with bone meal when a player is known | `BlockFertilizeEvent` | — | Main hand | 1 / 0 |
 | `trigger: PLANT_SEED` | Place a listed crop, stem, sapling or other supported plant | `BlockPlaceEvent` | — | Event item | 1 / 0 |
@@ -377,7 +424,7 @@ effects:
 | `trigger: DAMAGE_ITEM` | Item takes durability damage | `PlayerItemDamageEvent` | — | Event item | Damage to item / predicted remaining durability |
 | `trigger: ITEM_BREAK` | Item breaks | `PlayerItemBreakEvent` | — | Broken item | 1 / 0 |
 | `trigger: HOLD_ITEM_CHANGE` | Switch hotbar slot. Uses the new slot item | `PlayerItemHeldEvent` | — | New hotbar slot | 1 / 0 |
-| `trigger: CHANGE_ARMOR` | Armor changes. Uses the new item | `PlayerArmorChangeEvent` | — | New armor | 1 / 0 |
+| `trigger: CHANGE_ARMOR` | `armor-change` accepts ANY, EQUIP or UNEQUIP | `PlayerArmorChangeEvent` | — | Outgoing item on UNEQUIP, otherwise incoming | 1 / 0 |
 | `trigger: THROW_EGG` | Throw an egg | `ProjectileLaunchEvent` | — | Main hand | 1 / 0 |
 | `trigger: THROW_SNOWBALL` | Throw a snowball | `ProjectileLaunchEvent` | — | Main hand | 1 / 0 |
 | `trigger: THROW_ENDER_PEARL` | Throw an ender pearl | `ProjectileLaunchEvent` | — | Main hand | 1 / 0 |
@@ -415,7 +462,7 @@ effects:
 | --- | --- | --- | --- | --- | --- |
 | `trigger: POTION_EFFECT` | Potion effect added, ADDED only | `EntityPotionEffectEvent` | — | Main hand | Displayed level / duration in ticks |
 | `trigger: LOSE_POTION_EFFECT` | Potion effect removed or cleared | `EntityPotionEffectEvent` | — | Main hand | 1 / 0 |
-| `trigger: GAIN_XP` | Positive XP change | `PlayerExpChangeEvent` | — | Main hand | XP gained / 0 |
+| `trigger: GAIN_XP` | Positive experience gain. Supports XP_MULTIPLY | `PlayerExpChangeEvent` | — | Main hand | Experience points / 0 |
 | `trigger: LEVEL_UP` | XP level increases | `PlayerLevelChangeEvent` | — | Main hand | New level / old level |
 | `trigger: GAIN_HUNGER` | Food level increases | `FoodLevelChangeEvent` | — | Main hand | Increase / new food level |
 | `trigger: LOSE_HUNGER` | Food level decreases | `FoodLevelChangeEvent` | — | Main hand | Decrease / new food level |
@@ -652,7 +699,7 @@ conditions:
 | --- | --- | --- |
 | `in_world` | Current world name matches, case insensitive | `{type: in_world, value: world}` |
 | `in_biome` | Current biome key or short name | `{type: in_biome, value: "minecraft:plains"}` |
-| `time` | Use day or night. Day covers 0–12299 and 23850–23999 | `{type: time, value: night}` |
+| `time` | day covers 0–12299 and 23850–23999, night covers 12300–23849. Custom ranges within 0–23999 include both endpoints and may wrap | `{type: time, value: "23000-1000"}` |
 | `weather` | Use CLEAR, RAIN or THUNDER. Thunder takes precedence | `{type: weather, value: RAIN}` |
 | `altitude` | Inclusive player Y range, default full integer range | `{type: altitude, min: -60, max: 32}` |
 | `exposure_to_sky` | Eye block Y at or above highest block in the column, default true | `{type: exposure_to_sky, value: true}` |
@@ -660,6 +707,7 @@ conditions:
 | `in_light_level_below` | Light level below threshold, default 15 | `{type: in_light_level_below, value: 7}` |
 | `moon_phase` | Whole days of world time modulo 8, default 0 | `{type: moon_phase, value: 0}` |
 | `season_is` | Checks for the scoreboard tag season:winter. Also accepts value | `{type: season_is, season: winter}` |
+| `event_block_is` | Matches the event block for breaking, placing, actual drops, harvesting, fertilizing, interacting or projectile impact. False without a block. Supply at least one material in `blocks`. Wildcards are allowed | `{type: event_block_is, blocks: [STONE, DEEPSLATE, "*_ORE"]}` |
 | `standing_on_block` | One block below the player, independent of the mined block | `{type: standing_on_block, block: STONE}` |
 | `inside_block` | Block at the player's feet | `{type: inside_block, block: WATER}` |
 | `looking_at_block` | Live ray trace for this material, default distance 5 | `{type: looking_at_block, block: STONE, distance: 5}` |
@@ -721,6 +769,7 @@ Each row gives a suitable trigger, defaults, runtime requirements and YAML for t
 
 | ID | Trigger example | Behavior and limits | Parameters and defaults | Action YAML |
 | --- | --- | --- | --- | --- |
+| `XP_MULTIPLY` | `GAIN_XP` | Multiply the event’s experience points by a nonnegative factor, rounding to the nearest integer and capping at 2147483647. Level two grants 15 points for 10 | `value!` | `{type: XP_MULTIPLY, value: "1 + {level} * 0.25"}` |
 | `DAMAGE_ADD` | `MELEE_ATTACK` | Add points to the current damage event. Negative values reduce damage | `value!` | `{type: DAMAGE_ADD, value: "{level} * 1.5"}` |
 | `DAMAGE_MULTIPLY` | `MELEE_ATTACK` | Multiply current event damage by a positive factor. 1.2 adds 20% | `value!` | `{type: DAMAGE_MULTIPLY, value: 1.2}` |
 | `DAMAGE_REDUCE` | `TAKE_DAMAGE` | Reduce current damage by a percentage. 25 removes 25%, capped at 100 | `value!` | `{type: DAMAGE_REDUCE, value: 25}` |
@@ -729,24 +778,25 @@ Each row gives a suitable trigger, defaults, runtime requirements and YAML for t
 | `THORNS` | `TAKE_ENTITY_DAMAGE` | Reflect this percentage of current damage to the direct living damager. Arrows do not qualify | `value!` | `{type: THORNS, value: 15}` |
 | `ADD_POTION_SELF` | `KILL` | Apply a potion to the player. Use a vanilla name or registry key. Amplifier 0 displays as I | `potion!, duration=100, amplifier=0` | `{type: ADD_POTION_SELF, potion: SPEED, duration: 100, amplifier: 0}` |
 | `ADD_POTION_TARGET` | `MELEE_ATTACK` | Apply a potion to the living target for at least one tick | `potion!, duration=100, amplifier=0` | `{type: ADD_POTION_TARGET, potion: SLOWNESS, duration: 40, amplifier: 0}` |
-| `REMOVE_POTION` | `KILL` | Remove this effect from the player. Ignores a target field | `potion!` | `{type: REMOVE_POTION, potion: POISON}` |
+| `REMOVE_POTION` | `KILL` | Remove the listed effects from the player, keeping other effects | Specify `potion` or `potions` | `{type: REMOVE_POTION, potions: [POISON, SLOWNESS]}` |
 | `HEAL` | `KILL` | Restore positive HP to the player, capped at max HP | `value!` | `{type: HEAL, value: 4}` |
 | `LIFESTEAL` | `MELEE_ATTACK` | Heal the player for this percentage of the trigger value. Choose a trigger whose value is damage | `value!` | `{type: LIFESTEAL, value: 12}` |
 | `SPEED_BOOST` | `WEAR` | Example applies a temporary movement percentage. Omitting mode uses value as a Speed potion amplifier, 0 for I | `value=0, duration=100` | `{type: SPEED_BOOST, mode: PERCENT, value: "{level} * 10", duration: 25}` |
 | `LAUNCH` | `MELEE_ATTACK` | Set the living target's velocity. UP lifts, AWAY repels and TOWARD attracts | `value!, direction=UP` | `{type: LAUNCH, value: 0.6, direction: AWAY}` |
-| `BONUS_DROP` | `BLOCK_ITEM_DROP` | Scale dropped stacks. Also handles block breaks. See the mining section | `multiplier=1, value=0, excluded-blocks=[], excluded-block-groups=[]` | `{type: BONUS_DROP, multiplier: 2, excluded-blocks: [ANCIENT_DEBRIS], excluded-block-groups: [SHULKER_BOX]}` |
-| `SMELT` | `BLOCK_ITEM_DROP` | Convert supported drops using the built-in mapping on block breaks or item drops, retaining count | — | `{type: SMELT}` |
-| `VEIN_MINE` | `MINE_ORE` | On a block break, traverse 26 adjacent positions through matching materials. Cap successful additional breaks, minimum 1 | `max-blocks=16` | `{type: VEIN_MINE, max-blocks: 12}` |
-| `PARTICLE` | `MINE_BLOCK` | Use a Bukkit particle needing no extra data. At least one particle, with the same spread on each axis | `particle=CRIT, count=10, offset=0.5, at=TARGET` | `{type: PARTICLE, particle: END_ROD, count: 8, offset: 0.15, at: BLOCK}` |
-| `SOUND` | `MINE_BLOCK` | Registry keys or legacy vanilla enum names such as ENTITY_EXPERIENCE_ORB_PICKUP | `sound!, volume=1, pitch=1, at=TARGET` | `{type: SOUND, sound: block.amethyst_block.chime, volume: 0.6, pitch: 1.1, at: BLOCK}` |
+| `BONUS_DROP` | `HARVEST` | Multiply real harvested or dropped stacks. See mining for block and item filters | `multiplier` or `value` | `{type: BONUS_DROP, multiplier: 2, allowed-items: [SWEET_BERRIES]}` |
+| `SMELT` | `BLOCK_ITEM_DROP` | Smelt by item material. Custom recipes take precedence | `recipes={}` | `{type: SMELT, recipes: {COBBLESTONE: SMOOTH_STONE}}` |
+| `VEIN_MINE` | `MINE_ORE` | Expand through 26 neighbors, counting successful extra breaks. See mining for filters | `max-blocks=16, same-material=true` | `{type: VEIN_MINE, max-blocks: 12, allowed-block-groups: [ORES]}` |
+| `PARTICLE` | `MINE_BLOCK` | Use data-free particles or block particles with an event block, count 1–256 | `particle=CRIT, count=10, offset=0.5, at=TARGET, shape=POINT, radius=2` | `{type: PARTICLE, particle: END_ROD, count: 16, shape: RING, radius: 1.5, at: BLOCK}` |
+| `SOUND` | `MINE_BLOCK` | Use a registry key or enum name. Omit radius for vanilla propagation or select same-region listeners within up to 128 blocks | `sound!, volume=1, pitch=1, at=TARGET` | `{type: SOUND, sound: block.amethyst_block.chime, volume: 0.6, pitch: 1.1, at: BLOCK, radius: 12}` |
 | `EXPLODE` | `MELEE_ATTACK` | Explode at the target or fall back to the player. Requires positive power | `power=2, fire=false, break-blocks=false` | `{type: EXPLODE, power: 1.2, fire: false, break-blocks: false}` |
-| `LIGHTNING` | `MELEE_ATTACK` | Strike the target with real lightning. Damage specifies extra HP to subtract directly | `damage=0` | `{type: LIGHTNING, damage: 1}` |
+| `LIGHTNING` | `MELEE_ATTACK` | Real lightning at each target. Chain falloff affects only extra direct health loss. See targeting | `damage=0, chain-targets=1` | `{type: LIGHTNING, damage: 2, chain-targets: 3, chain-radius: 4, chain-falloff: 0.6}` |
 | `IGNITE_TARGET` | `MELEE_ATTACK` | Ignite a living target without shortening a longer burn | `duration=80` | `{type: IGNITE_TARGET, duration: 60}` |
 
 ### Positions, potions and movement speed
 
-- Both `PARTICLE` and `SOUND` support `at: SELF`, `at: TARGET` and `at: BLOCK`. TARGET defaults to the player when the target is absent. Particles on entities appear one block higher. BLOCK uses the block center and skips when absent. Use a block event, harvest, projectile block hit or interaction with a clicked block. Timers have no event block.
-- Keep underscores in registry paths such as `block.powder_snow.place`. Legacy `entity.soul_escape` maps to `particle.soul_escape`. Choose potions, sounds, particles and materials available on the target server. Use particles that require no extra data.
+- `PARTICLE` and `SOUND` accept `at` values `SELF`, `TARGET`, `BLOCK` and `PROJECTILE`. The default `TARGET` falls back to the player. Entity particles render one block higher. `BLOCK` uses the event block center and `PROJECTILE` uses the projectile at launch or impact. Both skip if their object is missing.
+- `POINT` uses `offset` along all three axes. `RING` draws a horizontal ring and `AREA` fills a horizontal disc with `radius` from 0 to 32. `LINE` connects the player’s eyes to the destination. Non-point effects require an endpoint within 128 blocks in the same world.
+- Keep underscores in registry paths such as `block.powder_snow.place`. Legacy `entity.soul_escape` maps to `particle.soul_escape`. Choose potions, sounds, particles and materials available on the target server. Block particles take data from the event block. On older servers without `BLOCK_CRUMBLE` the plugin uses `BLOCK`. Other particles requiring extra data are skipped.
 - `SPEED_BOOST` defaults to a Speed potion with a zero-based amplifier from `value`. Write `mode: PERCENT` explicitly for percentages. This example refreshes every 20 ticks for 25 ticks. The higher temporary percentage wins. After removal the old boost can persist briefly, then a remaining item can apply on a later check.
 - Only an exact legacy `windwalker` effect list is upgraded in memory from `HOLD`. For custom gear, specify the wear logic explicitly.
 
@@ -783,12 +833,32 @@ effects:
 | Prefix | Selection |
 | --- | --- |
 | `SELF` | The player. Operations like REFLECT can still read the original event target. |
-| `TARGET` | Context living entity, falling back to player. Gate offensive actions with `target_exists`. |
-| `PROJECTILE` | Selects the same living reference with player fallback. HOMING also reads the projectile from the hit event. |
-| `NEARBY_ALLY` | Other players within `radius` on each axis, default 6. No team or faction checks. |
-| `NEARBY_ENEMY` | Nearby non-player living entities, including animals and villagers. Default `radius` is 6 per axis. |
+| `TARGET` | Current living target. With no filter and no target, legacy rules fall back to the player. Use `target_exists` for attacks. |
+| `PROJECTILE` | Usually the current living target. `PROJECTILE_HOMING` can start steering on launch. |
+| `NEARBY_ALLY` | Other nearby players by default, with `radius` 6 along each axis. |
+| `NEARBY_ENEMY` | Nearby non-player living entities by default, including animals and villagers. Use `types: [MONSTER]` for monsters only. |
 
-Living operations normally take `value`, then `amount`, default 1. Potion duration defaults to 100 ticks with a minimum of 1. Missing `amplifier` derives from `max(0, int(value) - 1)`. `DAMAGE_MULTIPLY`, `DAMAGE_REDUCE` and `DAMAGE_CAP` change the same damage event once per selection. Prefer direct actions for a single adjustment. `PROJECTILE_HIT_ENTITY` is a hit event. Pick a damage event to modify damage.
+Living operations usually read `value`, then `amount`, defaulting to 1. Potion duration defaults to 100 ticks with a minimum of 1. The default `amplifier` is `max(0, int(value) - 1)`. `DAMAGE_MULTIPLY`, `DAMAGE_REDUCE` and `DAMAGE_CAP` each edit a damage event once, even with multiple targets.
+
+**Target filters.** Set `target-filter` on combined living actions, `TRUE_DAMAGE`, `ADD_POTION_TARGET`, `LAUNCH`, `IGNITE_TARGET`, `LIGHTNING` or shockwaves. `types` replaces the default categories and can mix `PLAYER`, `MONSTER`, `ANIMAL`, `LIVING` and specific entity types such as `ZOMBIE`. Nearby selection excludes the caster by default. Other switches default to false. Teammates use the player’s scoreboard team. Tame filtering excludes all tamed animals. Visibility is checked from the caster. Radius is capped at 64. `sort` accepts `NEAREST`, `RANDOM` or `LOWEST_HEALTH`. Omit it for the original order. Candidates are filtered, sorted and then limited by `max-targets` (unlimited if omitted, 0–512 if specified).
+
+```yaml
+actions:
+  - type: NEARBY_ENEMY_SLOW
+    radius: 5
+    duration: 60
+    amplifier: 1
+    target-filter:
+      types: [MONSTER]
+      exclude-self: true
+      exclude-tamed: true
+      exclude-teammates: true
+      require-line-of-sight: true
+      sort: NEAREST
+      max-targets: 5
+```
+
+**Chains.** `TARGET_DAMAGE_ADD` and `LIGHTNING` share `chain-targets` (including the first, default 1, cap 16), `chain-radius` (from the last target, default 4, cap 16) and `chain-falloff` (per-hop factor 0–1, default 1). The first target must pass the filter. Further hops choose the nearest unvisited target by default. Each can be hit once and `max-targets` also caps the total. Vanilla lightning damage remains unchanged.
 
 Do not combine an entire table into a single enchantment. Review self-damage, effects on other players and teleport destinations. Limit targets, permissions and chance first. Unlisted combinations such as `NEARBY_ALLY_PUSH` are not registered.
 
@@ -802,20 +872,20 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | Operation | Behavior and limits | Parameters and defaults |
 | --- | --- | --- |
 | `DAMAGE_ADD` | Deal a separate normal hit to each selection. Use the direct action to modify the original event | `value=1` |
-| `DAMAGE_MULTIPLY` | Multiply the same damage event once per selection, floored at zero | `value=1` |
-| `DAMAGE_REDUCE` | Reduce the same event per selection. 0–1 is a fraction and values above 1 are flat points. 1 removes all damage | `value=1` |
+| `DAMAGE_MULTIPLY` | Multiply current damage once with a floor of 0 | `value=1` |
+| `DAMAGE_REDUCE` | Reduce event damage once. Values from 0 to 1 are fractions, above 1 are flat points. Exactly 1 blocks all damage | `value=1` |
 | `TRUE_DAMAGE` | Deal a separate hit subject to normal damage processing | `value=1` |
 | `HEAL` | Add HP to each selection, clamped between zero and max HP | `value=1` |
 | `LIFESTEAL` | Heal the player by a flat amount per selection. No HP is taken from the target | `value=1` |
 | `ABSORB` | Raise absorption to at least the supplied HP | `value=1` |
-| `BLEED` | One normal hit for at least 1 point. No periodic damage | `value=1` |
+| `BLEED` | Deal normal damage immediately, then every interval before duration expires. Minimum 1 per pulse, subject to armor and immunity frames. Duration and interval are capped at 1200 ticks | `value=1, duration=1, interval=20` |
 | `POISON` | Apply Poison | `duration=100, amplifier←value` |
 | `WITHER` | Apply Wither | `duration=100, amplifier←value` |
 | `BURN` | Keep the longer of remaining and configured fire ticks | `duration=100` |
 | `FREEZE` | Keep the longer of remaining and configured freeze ticks | `duration=100` |
 | `EXECUTE` | At or below the threshold deal current HP plus 100 as normal damage. Minimum threshold 1 | `value=1` |
 | `REFLECT` | Deal flat normal damage to the original living target. Repeats on that target for multiple selections | `value=1` |
-| `SHIELD` | Same absorption minimum as ABSORB | `value=1` |
+| `SHIELD` | Raise absorption to the lower of value and cap, preserving stronger existing shields. A duration of 0 has no timer. Positive durations last up to 72000 ticks and reclaim only the unused temporary grant | `value=1, cap←value, duration=0` |
 | `ARMOR_PIERCE` | One normal hit with no separate armor penetration calculation | `value=1` |
 | `CRIT_BOOST` | One normal hit without checking for a crit. Gate with a critical trigger | `value=1` |
 | `DAMAGE_CAP` | Cap current event damage at a nonnegative maximum | `value=1` |
@@ -838,7 +908,7 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | `SELF_FREEZE` | `MELEE_ATTACK` | `{type: SELF_FREEZE, duration: 100}` |
 | `SELF_EXECUTE` | `MELEE_ATTACK` | `{type: SELF_EXECUTE, value: 4}` |
 | `SELF_REFLECT` | `TAKE_ENTITY_DAMAGE` | `{type: SELF_REFLECT, value: 2}` |
-| `SELF_SHIELD` | `TAKE_DAMAGE` | `{type: SELF_SHIELD, value: 4}` |
+| `SELF_SHIELD` | `TAKE_DAMAGE` | `{type: SELF_SHIELD, value: 4, cap: 6, duration: 80}` |
 | `SELF_ARMOR_PIERCE` | `MELEE_ATTACK` | `{type: SELF_ARMOR_PIERCE, value: 2}` |
 | `SELF_CRIT_BOOST` | `MELEE_ATTACK_CRITICAL` | `{type: SELF_CRIT_BOOST, value: 2}` |
 | `SELF_DAMAGE_CAP` | `TAKE_DAMAGE` | `{type: SELF_DAMAGE_CAP, value: 6}` |
@@ -847,14 +917,14 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 
 | Full ID | Trigger example | Action YAML |
 | --- | --- | --- |
-| `TARGET_DAMAGE_ADD` | `MELEE_ATTACK` | `{type: TARGET_DAMAGE_ADD, value: 2}` |
+| `TARGET_DAMAGE_ADD` | `MELEE_ATTACK` | `{type: TARGET_DAMAGE_ADD, value: 3, chain-targets: 3, chain-radius: 5, chain-falloff: 0.75}` |
 | `TARGET_DAMAGE_MULTIPLY` | `MELEE_ATTACK` | `{type: TARGET_DAMAGE_MULTIPLY, value: 1.2}` |
 | `TARGET_DAMAGE_REDUCE` | `MELEE_ATTACK` | `{type: TARGET_DAMAGE_REDUCE, value: 0.25}` |
 | `TARGET_TRUE_DAMAGE` | `MELEE_ATTACK` | `{type: TARGET_TRUE_DAMAGE, value: 2}` |
 | `TARGET_HEAL` | `MELEE_ATTACK` | `{type: TARGET_HEAL, value: 2}` |
 | `TARGET_LIFESTEAL` | `MELEE_ATTACK` | `{type: TARGET_LIFESTEAL, value: 2}` |
 | `TARGET_ABSORB` | `MELEE_ATTACK` | `{type: TARGET_ABSORB, value: 4}` |
-| `TARGET_BLEED` | `MELEE_ATTACK` | `{type: TARGET_BLEED, value: 1}` |
+| `TARGET_BLEED` | `MELEE_ATTACK` | `{type: TARGET_BLEED, value: 2, duration: 60, interval: 20}` |
 | `TARGET_POISON` | `MELEE_ATTACK` | `{type: TARGET_POISON, duration: 60, amplifier: 0}` |
 | `TARGET_WITHER` | `MELEE_ATTACK` | `{type: TARGET_WITHER, duration: 40, amplifier: 0}` |
 | `TARGET_BURN` | `MELEE_ATTACK` | `{type: TARGET_BURN, duration: 60}` |
@@ -946,7 +1016,7 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | `TELEPORT` | Teleport to an offset along the player's view. No destination safety check | `distance=4` |
 | `DASH` | Set velocity along the player's view, minimum 0.1 | `value=1` |
 | `BLINK` | Same player-view offset as TELEPORT | `distance=4` |
-| `HOMING` | On ProjectileHitEvent only, redirect projectile velocity once at selected eyes, minimum speed 0.2 | `value=1.5` |
+| `HOMING` | A hit event steers once. Use PROJECTILE_HOMING on launch to steer once on the next tick or enable continuous tracking ahead. Stops at end of flight, shooter logout or reload. Defaults to current flight speed, optionally set value to 0.2–8 | `continuous=false, radius=12 (1–32), interval=2 (1–20), duration=40 (1–200), turn-rate=0.35 (0.01–1)` |
 | `ROOT` | Apply Slowness with amplifier at least 4. Movement remains possible | `duration=100, amplifier←value` |
 | `STUN` | Same Slowness effect as ROOT | `duration=100, amplifier←value` |
 | `SILENCE` | Add the fotia:silenced tag. Enforcement and tag removal require separate logic | — |
@@ -957,7 +1027,7 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | `SAFE_FALL` | Reset fall distance without cancelling an existing damage event | — |
 | `SWAP_POSITION` | Swap positions with the selection. Self has no displacement | — |
 | `ROTATE` | Add yaw in degrees | `value=1` |
-| `VORTEX` | Pull living entities toward player. Each selection runs another area query | `value=1, radius=6` |
+| `VORTEX` | Query nearby entities once and pull them toward the player. Supports target-filter | `value=1, radius=6` |
 
 #### `SELF` · Movement and control
 
@@ -1015,7 +1085,7 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | `PROJECTILE_TELEPORT` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_TELEPORT, distance: 3}` |
 | `PROJECTILE_DASH` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_DASH, value: 0.7}` |
 | `PROJECTILE_BLINK` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_BLINK, distance: 2}` |
-| `PROJECTILE_HOMING` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_HOMING, value: 1.5}` |
+| `PROJECTILE_HOMING` | `BOW_SHOOT` | `{type: PROJECTILE_HOMING, continuous: true, duration: 40, interval: 1, turn-rate: 0.68, radius: 16, target-filter: {types: [MONSTER], sort: NEAREST}}` |
 | `PROJECTILE_ROOT` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_ROOT, duration: 40, amplifier: 4}` |
 | `PROJECTILE_STUN` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_STUN, duration: 30, amplifier: 4}` |
 | `PROJECTILE_SILENCE` | `PROJECTILE_HIT_ENTITY` | `{type: PROJECTILE_SILENCE}` |
@@ -1055,8 +1125,9 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 ### Shared item selection rules
 
 - Both `HELD_ITEM` and `TARGET_ITEM` select the triggering player's main hand in this version. `INVENTORY` walks nonempty stacks in the player inventory, potentially including equipment. `FILTER_DROPS`, `CONSUME` and `TRANSFORM` mutate selected items directly. Do not deploy bulk examples blindly.
-- `DROP_AUTO_PICKUP` and `DROP_TELEKINESIS` have dedicated block drop handling. Other `DROP_*` operations use computed drops on block breaks, the stack on entity drop events, and the context item otherwise. On `BLOCK_ITEM_DROP` generic operations may affect the main-hand tool. Use `BONUS_DROP` and `SMELT` for actual drops.
-- Suggested item triggers illustrate where the selection comes from. On `MINE_BLOCK`, generic changes to computed `DROP_*` copies need not persist in the real drops. Non-DROP collection creates copies. Registry enchantment actions accept `enchant` or `enchantment` with default namespace `minecraft`. They do not update Fotia's serialized enchantment list.
+- `DROP_*` edits real drops only. Use deferred break processing, block drops, right-click harvests, non-player death drops, or a drop or fishing event with an actual item. Missing loot skips the action. All `AUTO_PICKUP` and `TELEKINESIS` prefixes use the same collection path, leaving held, inventory and target items unreplicated.
+- Inventory changes from `DROP_DUPLICATE`, `DROP_TRANSFER_ENCHANT` and pickup run on the next tick after cancellation checks. Put these actions after smelting or modifying the loot. Harvest and death lists hand each stack to the first such action. On events without a source block, a block whitelist prevents the action.
+- Use `enchant` or `enchantment` with a registered key, default namespace `minecraft`. These operations leave the serialized Fotia enchantment list unchanged. Check both source and destination and try valuable items on a test server first.
 
 ### Items and drops (64 combinations)
 
@@ -1064,7 +1135,7 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | --- | --- | --- |
 | `REPAIR` | Reduce item damage to a minimum of zero. Also accepts value | `amount=1` |
 | `DAMAGE` | Increase item damage directly. Also accepts value | `amount=1` |
-| `DUPLICATE` | Add a copy of each stack to inventory, leaving originals. Overflow ignored | — |
+| `DUPLICATE` | Copy each original stack once, dropping overflow at the player’s feet | — |
 | `CONSUME` | Subtract this positive count from each stack, flooring at zero | `amount=1` |
 | `TRANSFORM` | Change material. Also accepts item | `material!` |
 | `ADD_LORE` | Append one line of lore, also accepts text. Legacy colors and MiniMessage supported | `lore!` |
@@ -1072,12 +1143,12 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | `SET_MODEL` | Set numeric model data. Also accepts custom-model-data | `model=0` |
 | `ADD_ENCHANT` | Add a registry enchantment without compatibility checks, minimum level 1 | `enchant!, level=1` |
 | `REMOVE_ENCHANT` | Remove the registry enchantment | `enchant!` |
-| `TRANSFER_ENCHANT` | Remove from source then add configured level to off hand. Require a different usable off-hand item first | `enchant!, level=1` |
-| `AUTO_SMELT` | Raw iron, gold or copper to ingots, cobblestone to stone, sand to glass | — |
-| `AUTO_PICKUP` | DROP collects drops. Other prefixes add copies to inventory and leave sources | — |
+| `TRANSFER_ENCHANT` | Requires one compatible offhand item, no conflicts and a higher incoming level. Remove the source enchantment only after a successful write | `enchant!, level←source level` |
+| `AUTO_SMELT` | Shares built-in and custom mappings with SMELT | `recipes={}` |
+| `AUTO_PICKUP` | Collect actual drops using optional allowed-items and excluded-items. Leave overflow in place or move it to the player | `overflow=DROP / PLAYER` |
 | `MULTIPLY_DROPS` | Multiply selected stacks by an integer, minimum 1 and capped at stack limit. Accepts value or amount | `multiplier=2` |
 | `FILTER_DROPS` | Zero nonmatching selected stacks. Also accepts item | `material!` |
-| `TELEKINESIS` | Same as AUTO_PICKUP. Use DROP_TELEKINESIS for actual block drops | — |
+| `TELEKINESIS` | Same as AUTO_PICKUP. Prefer DROP_TELEKINESIS | `overflow=DROP / PLAYER` |
 
 #### `HELD_ITEM` combinations
 
@@ -1095,10 +1166,10 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | `HELD_ITEM_REMOVE_ENCHANT` | `SNEAK_START` | `{type: HELD_ITEM_REMOVE_ENCHANT, enchant: "minecraft:unbreaking"}` |
 | `HELD_ITEM_TRANSFER_ENCHANT` | `SNEAK_START` | `{type: HELD_ITEM_TRANSFER_ENCHANT, enchant: "minecraft:unbreaking", level: 1}` |
 | `HELD_ITEM_AUTO_SMELT` | `SNEAK_START` | `{type: HELD_ITEM_AUTO_SMELT}` |
-| `HELD_ITEM_AUTO_PICKUP` | `SNEAK_START` | `{type: HELD_ITEM_AUTO_PICKUP}` |
+| `HELD_ITEM_AUTO_PICKUP` | `BLOCK_ITEM_DROP` | `{type: HELD_ITEM_AUTO_PICKUP}` |
 | `HELD_ITEM_MULTIPLY_DROPS` | `SNEAK_START` | `{type: HELD_ITEM_MULTIPLY_DROPS, multiplier: 2}` |
 | `HELD_ITEM_FILTER_DROPS` | `SNEAK_START` | `{type: HELD_ITEM_FILTER_DROPS, material: STONE}` |
-| `HELD_ITEM_TELEKINESIS` | `SNEAK_START` | `{type: HELD_ITEM_TELEKINESIS}` |
+| `HELD_ITEM_TELEKINESIS` | `BLOCK_ITEM_DROP` | `{type: HELD_ITEM_TELEKINESIS}` |
 
 #### `TARGET_ITEM` combinations
 
@@ -1116,10 +1187,10 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | `TARGET_ITEM_REMOVE_ENCHANT` | `SNEAK_START` | `{type: TARGET_ITEM_REMOVE_ENCHANT, enchant: "minecraft:unbreaking"}` |
 | `TARGET_ITEM_TRANSFER_ENCHANT` | `SNEAK_START` | `{type: TARGET_ITEM_TRANSFER_ENCHANT, enchant: "minecraft:unbreaking", level: 1}` |
 | `TARGET_ITEM_AUTO_SMELT` | `SNEAK_START` | `{type: TARGET_ITEM_AUTO_SMELT}` |
-| `TARGET_ITEM_AUTO_PICKUP` | `SNEAK_START` | `{type: TARGET_ITEM_AUTO_PICKUP}` |
+| `TARGET_ITEM_AUTO_PICKUP` | `BLOCK_ITEM_DROP` | `{type: TARGET_ITEM_AUTO_PICKUP}` |
 | `TARGET_ITEM_MULTIPLY_DROPS` | `SNEAK_START` | `{type: TARGET_ITEM_MULTIPLY_DROPS, multiplier: 2}` |
 | `TARGET_ITEM_FILTER_DROPS` | `SNEAK_START` | `{type: TARGET_ITEM_FILTER_DROPS, material: STONE}` |
-| `TARGET_ITEM_TELEKINESIS` | `SNEAK_START` | `{type: TARGET_ITEM_TELEKINESIS}` |
+| `TARGET_ITEM_TELEKINESIS` | `BLOCK_ITEM_DROP` | `{type: TARGET_ITEM_TELEKINESIS}` |
 
 #### `DROP` combinations
 
@@ -1158,17 +1229,18 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | `INVENTORY_REMOVE_ENCHANT` | `SNEAK_START` | `{type: INVENTORY_REMOVE_ENCHANT, enchant: "minecraft:unbreaking"}` |
 | `INVENTORY_TRANSFER_ENCHANT` | `SNEAK_START` | `{type: INVENTORY_TRANSFER_ENCHANT, enchant: "minecraft:unbreaking", level: 1}` |
 | `INVENTORY_AUTO_SMELT` | `SNEAK_START` | `{type: INVENTORY_AUTO_SMELT}` |
-| `INVENTORY_AUTO_PICKUP` | `SNEAK_START` | `{type: INVENTORY_AUTO_PICKUP}` |
+| `INVENTORY_AUTO_PICKUP` | `BLOCK_ITEM_DROP` | `{type: INVENTORY_AUTO_PICKUP}` |
 | `INVENTORY_MULTIPLY_DROPS` | `SNEAK_START` | `{type: INVENTORY_MULTIPLY_DROPS, multiplier: 2}` |
 | `INVENTORY_FILTER_DROPS` | `SNEAK_START` | `{type: INVENTORY_FILTER_DROPS, material: STONE}` |
-| `INVENTORY_TELEKINESIS` | `SNEAK_START` | `{type: INVENTORY_TELEKINESIS}` |
+| `INVENTORY_TELEKINESIS` | `BLOCK_ITEM_DROP` | `{type: INVENTORY_TELEKINESIS}` |
 
 <a id="blocks"></a>
 ### Shared block selection rules
 
 - Use the event block first, otherwise ray-trace the player's view up to `distance`, default 6. Require `context_has_block` to restrict execution to event blocks. This fallback belongs to block combinations. Direct `at: BLOCK` sounds and particles have no ray fallback.
-- `BLOCK` selects the center. `AREA` selects a cube, `LINE` a vertical column, and `SPHERE` the integer positions within Euclidean radius. The last three default to `radius: 2`. Each position gets an operation. See [mining](#mining) for geometry.
-- `BREAK` uses player breaking. Placement, replacement, tilling and replanting set blocks directly without simulating player placement. `REPLANT` accepts `material` or `block`, defaulting to the current type. The original event may change the block again after an early action.
+- `BLOCK` selects the center. `AREA` accepts `CUBE`, `PLANE` or `TUNNEL`. `LINE` is vertical and `SPHERE` uses 3D integer distance. The latter three default to `radius: 2`. All shapes use the [area filters and batch limits](#mining).
+- `BREAK` uses the player’s break flow. Placement, replacement and replanting check protection, build and place events, restore canceled changes and skip existing block entities. After a break, replanting uses the original crop state only if the center remains empty. Area replanting starts with the broken center, then checks maturity, seeds and support before harvesting neighboring crops normally. A canceled planting refunds the spent seed.
+- Supported crops are wheat, beetroots, carrots, potatoes, nether wart, cocoa, pumpkin stems, melon stems, sweet berry bushes and torchflower crops. With `consume-seed: true` non-creative players need the matching ordinary seeds or produce in inventory, one per planting.
 - `AREA_EXPLOSION` creates one explosion at each position. Radius 3 means 343 calls. Use `BLOCK_EXPLOSION` for a single blast. `SHOCKWAVE` defaults to a push radius of 4 around each center. Explicit `radius` controls both shape selection and shockwave range. On `BLOCK_SHOCKWAVE` it only affects shockwave range.
 - `AREA_MINE_RADIUS`, `BLOCK_PARTICLE_FIELD` and `AREA_SOUND_FIELD` are unregistered. Choose `AREA_BREAK` or direct `VEIN_MINE` for mining. Use `at: BLOCK` for particle and sound placement.
 
@@ -1177,11 +1249,11 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | Operation | Behavior and limits | Parameters and defaults |
 | --- | --- | --- |
 | `BREAK` | Attempt each break as the player. Block-break protection can cancel it | — |
-| `PLACE` | Directly set every selected block, including occupied positions. Also accepts block | `material=STONE` |
-| `REPLACE` | Same as PLACE, no original material filter | `material=STONE` |
-| `AGE_CROP` | Set an ageable block to maximum age | — |
-| `REPLANT` | Set material or reuse the existing type. No automatic seed choice or farmland check | `material←block` |
-| `TILL` | Set selected positions to farmland without filtering for dirt | — |
+| `PLACE` | Place material at matching positions. Alias block. Restrict allowed-blocks to air for empty spaces only | `material=STONE` |
+| `REPLACE` | Replace the blocks that pass the material filters | `material=STONE` |
+| `AGE_CROP` | Advance growth stages or mature fully if omitted. During fertilization, update the pending growth state | `stages←maximum age` |
+| `REPLANT` | Replant the original crop at age zero by default. Select a compatible crop with material or its alias block | `require-mature=true, consume-seed=false` |
+| `TILL` | Set matching positions to farmland. Limit allowed-blocks to dirt and grass blocks | — |
 | `MELT` | Turn ice, packed ice or blue ice into water | — |
 | `FREEZE_WATER` | Turn water into ice | — |
 | `LIGHTNING` | Visual lightning per position. No damage parameter | — |
@@ -1195,8 +1267,8 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | `BLOCK_BREAK` | `INTERACT_BLOCK` | `{type: BLOCK_BREAK}` |
 | `BLOCK_PLACE` | `INTERACT_BLOCK` | `{type: BLOCK_PLACE, material: STONE}` |
 | `BLOCK_REPLACE` | `INTERACT_BLOCK` | `{type: BLOCK_REPLACE, material: COBBLESTONE}` |
-| `BLOCK_AGE_CROP` | `INTERACT_BLOCK` | `{type: BLOCK_AGE_CROP}` |
-| `BLOCK_REPLANT` | `INTERACT_BLOCK` | `{type: BLOCK_REPLANT, material: WHEAT}` |
+| `BLOCK_AGE_CROP` | `BONEMEAL_CROP` | `{type: BLOCK_AGE_CROP, stages: 2}` |
+| `BLOCK_REPLANT` | `MINE_BLOCK` | `{type: BLOCK_REPLANT, require-mature: true, consume-seed: true}` |
 | `BLOCK_TILL` | `INTERACT_BLOCK` | `{type: BLOCK_TILL}` |
 | `BLOCK_MELT` | `INTERACT_BLOCK` | `{type: BLOCK_MELT}` |
 | `BLOCK_FREEZE_WATER` | `PROJECTILE_HIT_BLOCK` | `{type: BLOCK_FREEZE_WATER}` |
@@ -1208,11 +1280,11 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 
 | Full ID | Trigger example | Action YAML |
 | --- | --- | --- |
-| `AREA_BREAK` | `MINE_BLOCK` | `{type: AREA_BREAK, radius: 1}` |
+| `AREA_BREAK` | `MINE_BLOCK` | `{type: AREA_BREAK, shape: TUNNEL, radius: 1, depth: 4, max-blocks: 35, allowed-blocks: [STONE, DEEPSLATE]}` |
 | `AREA_PLACE` | `INTERACT_BLOCK` | `{type: AREA_PLACE, radius: 1, material: STONE}` |
 | `AREA_REPLACE` | `INTERACT_BLOCK` | `{type: AREA_REPLACE, radius: 1, material: COBBLESTONE}` |
 | `AREA_AGE_CROP` | `INTERACT_BLOCK` | `{type: AREA_AGE_CROP, radius: 1}` |
-| `AREA_REPLANT` | `INTERACT_BLOCK` | `{type: AREA_REPLANT, radius: 1, material: WHEAT}` |
+| `AREA_REPLANT` | `MINE_BLOCK` | `{type: AREA_REPLANT, radius: 1, allowed-blocks: [WHEAT], consume-seed: true}` |
 | `AREA_TILL` | `INTERACT_BLOCK` | `{type: AREA_TILL, radius: 1}` |
 | `AREA_MELT` | `INTERACT_BLOCK` | `{type: AREA_MELT, radius: 1}` |
 | `AREA_FREEZE_WATER` | `PROJECTILE_HIT_BLOCK` | `{type: AREA_FREEZE_WATER, radius: 1}` |
@@ -1271,7 +1343,7 @@ For 25% damage reduction use `value: 25` with direct `DAMAGE_REDUCE` or `value: 
 | `{duration}` / `{seconds}` | Explicit duration in ticks and seconds. Use `duration` for ignition. Runtime defaults may be missing in descriptions. |
 | `{amount}` / `{damage}` | Both derive from direct damage `value`. Healing and main-hand repair can use `{amount}`. |
 | `{percent}` | Direct reduction, lifesteal, thorns or percentage speed `value`. `HEAL` uses `value × 5`, assuming 20 max HP. |
-| `{multiplier}` | The multiplier field or direct `DAMAGE_MULTIPLY` value. Use explicit `multiplier` for `BONUS_DROP`. Its `value` alias displays the raw bonus, while the positive runtime bonus adds 1. |
+| `{multiplier}` | The multiplier field or the `value` of `DAMAGE_MULTIPLY` or `XP_MULTIPLY`. Prefer explicit `multiplier` for `BONUS_DROP`. With only `value` the effective factor adds 1. |
 | `{amplifier}` / `{potion}` | Both direct potion actions display explicit amplifier plus 1 and the configured potion. Potion speed displays `value + 1`. Use `{percent}` for percentage speed. |
 | `{power}` | Configured `power` or the `value` of `LAUNCH`. |
 | `{radius}` / `{range}` | Read same-named parameters. Area mining uses `radius`. It is not converted to width or volume. `range` is not a universal area parameter. |
@@ -1672,6 +1744,8 @@ description:
 1. Check unique IDs and paths, server material support and exact locale keys. Confirm rarity, group, conflicts and acquisition switches. Merge edits into existing files.
 2. Check every trigger, condition and action ID against the tables and confirm the event supplies the necessary data. Direct damage actions read `value`. Using only `amount`, `percent` or `multiplier` cannot replace `value` in direct `DAMAGE_ADD`, `DAMAGE_REDUCE` or `DAMAGE_MULTIPLY`.
 3. After saving, run `/fe reload` and wait for the final response. Configuration preparation runs in the background. Reported load errors such as malformed YAML, duplicate IDs, invalid nesting or unknown triggers, conditions or actions reject this reload and keep the last loaded configuration. A first startup has no previous configuration. Keep backups.
-4. Follow the file and field path in the error. `effects[0].conditions[1].type` points to the second condition in the first block. Undefined conflicts produce warnings. A successful reload does not detect every ignored parameter. Check conditions, cooldowns, slots, regions, placed-ore tracking and action order.
-5. Inspect each level in `/fe gui` and on the item. New IDs can require Paper registration. If unavailable after reloading, restart the server fully and read startup logs. For `NoClassDefFoundError` or `ClassNotFoundException` naming internal `gg.fotia.enchantment` classes, check the deployed JAR, dependencies, duplicates and Paper remap cache first.
-6. The anvil breakthrough stone and its UI belong in `items/custom-items.yml` (`anvil-breakthrough-stone`) and `gui/anvil-breakthrough.yml`. Keep them outside enchantment files. Deliver the requested configuration and locale entries, identifying dependencies on integrations, tags or scores.
+4. Follow the reported file and path. `effects[0].actions[1].conditions[0]` points to the first condition on the second action in the first block. Reload validates action parameters, filters, expressions and event compatibility, for example rejecting `XP_MULTIPLY` on `MINE_BLOCK`. Unknown conflict references are warnings.
+5. Use `/fe debug on [id]` to trace your failed conditions, remaining cooldown, protection, budget, skips and action results. Disable with `/fe debug off`. Permission `fotia.enchantment.debug` defaults to operators. Output is limited to eight lines per second and stops on logout. For silent events check trigger, equipment, applicability and ID.
+6. `/fe gui [query]` searches IDs and localized names. In `gui/enchantment-guide.yml` the default search button is slot 46. Left-click to enter text in chat within 30 seconds, enter `cancel` to cancel or right-click to clear. Cycle rarities in either direction at slot 47 and toggle main-hand applicability at slot 51. An empty hand returns no matches in that mode. Filters combine.
+7. Compare item and guide text at each level. New Paper registry IDs may require a full restart. Check the JAR, dependencies, duplicate copies and remap cache if needed.
+8. The anvil breakthrough stone and its UI belong in `items/custom-items.yml` (`anvil-breakthrough-stone`) and `gui/anvil-breakthrough.yml`. Keep them outside enchantment files. Deliver the requested configuration and locale entries, identifying dependencies on integrations, tags or scores.

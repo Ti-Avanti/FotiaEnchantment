@@ -3,7 +3,6 @@ package gg.fotia.enchantment.lore.description;
 import gg.fotia.enchantment.core.EnchantmentData;
 import gg.fotia.enchantment.pipeline.LevelCooldownPolicy;
 import gg.fotia.enchantment.util.ExpressionParser;
-import gg.fotia.enchantment.util.ExpressionPredicate;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -65,7 +64,7 @@ public final class EnchantmentDescriptionLines {
         }
 
         for (EnchantmentData.EffectBlock block : data.getEffects()) {
-            if (!blockAppliesToLevel(block, level)) {
+            if (!EnchantmentEffectDescriptionFormatter.appliesToLevel(block.getConditions(), level)) {
                 continue;
             }
             collectEffectBlockPlaceholders(placeholders, placeholderIndexes, block, level);
@@ -118,10 +117,12 @@ public final class EnchantmentDescriptionLines {
             int level
     ) {
         for (EnchantmentData.ActionConfig action : block.getActions()) {
+            if (!EnchantmentEffectDescriptionFormatter.appliesToLevel(action.getConditions(), level)) continue;
             String type = action.getType() == null ? "" : action.getType().toUpperCase(Locale.ROOT);
             String actionValue = null;
             if (action.getValue() != null && !action.getValue().isBlank()) {
-                actionValue = evaluatedValue(action.getValue(), level);
+                actionValue = evaluatedValue(action.getValue(), level, type.equals("XP_MULTIPLY")
+                        || type.equals("DAMAGE_MULTIPLY") || type.equals("BONUS_DROP"));
                 putNumberedPlaceholder(placeholders, placeholderIndexes, "value", actionValue);
             }
 
@@ -131,7 +132,7 @@ public final class EnchantmentDescriptionLines {
                     continue;
                 }
                 putActionParamPlaceholder(placeholders, placeholderIndexes, key,
-                        evaluatedValue(entry.getValue(), level));
+                        evaluatedValue(entry.getValue(), level, "multiplier".equals(normalizedKey(key))));
             }
 
             putActionAliases(placeholders, placeholderIndexes, action, actionValue, level);
@@ -163,7 +164,7 @@ public final class EnchantmentDescriptionLines {
             }
             case "DAMAGE_REDUCE", "THORNS" ->
                     putNumberedPlaceholder(placeholders, placeholderIndexes, "percent", actionValue);
-            case "DAMAGE_MULTIPLY", "BONUS_DROP" ->
+            case "DAMAGE_MULTIPLY", "XP_MULTIPLY", "BONUS_DROP" ->
                     putNumberedPlaceholder(placeholders, placeholderIndexes, "multiplier", actionValue);
             case "LAUNCH" ->
                     putNumberedPlaceholder(placeholders, placeholderIndexes, "power", actionValue);
@@ -265,39 +266,17 @@ public final class EnchantmentDescriptionLines {
         return "ADD_POTION_SELF".equals(type) || "ADD_POTION_TARGET".equals(type);
     }
 
-    private static boolean blockAppliesToLevel(EnchantmentData.EffectBlock block, int level) {
-        for (EnchantmentData.ConditionConfig condition : block.getConditions()) {
-            String type = condition.getType() == null ? "" : condition.getType().toLowerCase(Locale.ROOT);
-            if (!type.equals("expression_true") && !type.equals("expression_false")) {
-                continue;
-            }
-
-            String expression = condition.getString("expression", condition.getValue());
-            if (expression == null || expression.isBlank()) {
-                continue;
-            }
-
-            try {
-                boolean matched = ExpressionPredicate.evaluate(expression, Map.of("level", (double) level));
-                if (type.equals("expression_false")) {
-                    matched = !matched;
-                }
-                if (!matched) {
-                    return false;
-                }
-            } catch (RuntimeException ignored) {
-                // Runtime-only expressions may depend on trigger values; keep them visible in static lore.
-            }
-        }
-        return true;
+    private static String evaluatedValue(Object raw, int level) {
+        return evaluatedValue(raw, level, false);
     }
 
-    private static String evaluatedValue(Object raw, int level) {
+    private static String evaluatedValue(Object raw, int level, boolean precise) {
         if (raw == null) {
             return "";
         }
         if (raw instanceof Number number) {
-            return EnchantmentEffectDescriptionFormatter.number(number.doubleValue());
+            return precise ? EnchantmentEffectDescriptionFormatter.precise(number.doubleValue())
+                    : EnchantmentEffectDescriptionFormatter.number(number.doubleValue());
         }
         if (raw instanceof Boolean bool) {
             return String.valueOf(bool);
@@ -309,9 +288,9 @@ public final class EnchantmentDescriptionLines {
         }
 
         try {
-            return EnchantmentEffectDescriptionFormatter.number(
-                    ExpressionParser.evaluate(text, Map.of("level", (double) level))
-            );
+            double result = ExpressionParser.evaluate(text, Map.of("level", (double) level));
+            return precise ? EnchantmentEffectDescriptionFormatter.precise(result)
+                    : EnchantmentEffectDescriptionFormatter.number(result);
         } catch (RuntimeException ignored) {
             return text.replace("{level}", String.valueOf(level));
         }

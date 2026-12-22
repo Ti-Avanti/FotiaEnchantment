@@ -48,7 +48,7 @@ public final class LevelCooldownPolicy {
         return Math.max(0L, block.getCooldown());
     }
 
-    private static String normalizeFormula(String formula) {
+    public static String normalizeFormula(String formula) {
         String cached = FORMULA_CACHE.get(formula);
         if (cached != null) {
             return cached;

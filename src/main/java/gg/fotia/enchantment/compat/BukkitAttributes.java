@@ -13,6 +13,7 @@ import java.util.List;
  */
 public final class BukkitAttributes {
 
+    private static final List<String> MAX_ABSORPTION_KEYS = List.of("max_absorption", "generic.max_absorption");
     private static final List<String> MAX_HEALTH_KEYS = List.of("max_health", "generic.max_health");
     private static final List<String> ARMOR_KEYS = List.of("armor", "generic.armor");
     private static final List<String> ARMOR_TOUGHNESS_KEYS = List.of("armor_toughness", "generic.armor_toughness");
@@ -36,6 +37,10 @@ public final class BukkitAttributes {
 
     public static Attribute movementSpeed() {
         return first(MOVEMENT_SPEED_KEYS);
+    }
+
+    public static Attribute maxAbsorption() {
+        return first(MAX_ABSORPTION_KEYS);
     }
 
     public static Attribute luck() {

@@ -48,6 +48,11 @@ public class EnchantmentConfig {
     private static final String ALL_APPLICABLE_ITEMS_TOKEN = "ALL";
     private static final Pattern YAML_LOCATION_PATTERN = Pattern.compile("line (\\d+), column (\\d+)");
 
+    /** 启动时在服务器线程建立只读材质索引，异步重载只查索引。 */
+    public static void initializeMaterialIndex() {
+        EffectMaterials.initialize();
+    }
+
     public EnchantmentConfig(FotiaEnchantment plugin) {
         this.plugin = plugin;
     }
@@ -207,6 +212,7 @@ public class EnchantmentConfig {
             return null;
         }
 
+        BundledEffectUpgrade.apply(plugin, resolveIssueId(yaml, file), yaml);
         List<ConfigIssue> issues = validateForLoad(yaml, file);
         if (!issues.isEmpty()) {
             configIssues.addAll(issues);
@@ -400,9 +406,12 @@ public class EnchantmentConfig {
                         + " 中存在缺少 trigger 字段的 effect 块，已跳过");
                 continue;
             }
-            block.setTrigger(String.valueOf(trigger));
+            block.setTrigger(String.valueOf(trigger).trim());
             block.setCooldown(toInt(map.get("cooldown"), 0));
             block.setCooldownLevels(parseCooldownLevels(map.get("cooldown-levels")));
+            block.setInteraction(toStringOrNull(map.get("interaction")));
+            block.setArmorChange(toStringOrNull(map.get("armor-change")));
+            block.setCooldownGroup(toStringOrNull(map.get("cooldown-group")));
             block.setCooldownFormula(toStringOrNull(map.get("cooldown-formula")));
 
             block.setConditions(parseConditions(map.get("conditions")));
@@ -464,6 +473,7 @@ public class EnchantmentConfig {
                 continue;
             }
             ActionConfig cfg = new ActionConfig();
+            cfg.setConditions(parseConditions(map.get("conditions")));
             cfg.setType(String.valueOf(type).trim());
             Object value = map.get("value");
             if (value != null) {
@@ -472,7 +482,7 @@ public class EnchantmentConfig {
             Map<String, Object> extras = new HashMap<>();
             for (Map.Entry<String, Object> entry : map.entrySet()) {
                 String k = entry.getKey();
-                if ("type".equals(k) || "value".equals(k)) {
+                if ("type".equals(k) || "value".equals(k) || "conditions".equals(k)) {
                     continue;
                 }
                 extras.put(k, entry.getValue());
@@ -732,6 +742,7 @@ public class EnchantmentConfig {
                 continue;
             }
 
+            new EffectValidation(file, enchantmentId, issues).block(effect, effectPath);
             Object trigger = effect.get("trigger");
             if (!(trigger instanceof String value) || value.isBlank()) {
                 issues.add(issue(enchantmentId, file, effectPath + ".trigger", "缺少必填字段或不是非空字符串"));
@@ -811,6 +822,8 @@ public class EnchantmentConfig {
                 issues.add(issue(enchantmentId, file, actionPath, "必须是配置段"));
                 continue;
             }
+            validateConditionList(action.get("conditions"), action.containsKey("conditions"), file,
+                    enchantmentId, actionPath + ".conditions", issues, 0);
             Object type = action.get("type");
             if (!(type instanceof String value) || value.isBlank()) {
                 issues.add(issue(enchantmentId, file, actionPath + ".type", "缺少必填字段或不是非空字符串"));

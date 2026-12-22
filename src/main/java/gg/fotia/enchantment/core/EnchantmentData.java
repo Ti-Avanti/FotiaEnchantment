@@ -299,6 +299,33 @@ public class EnchantmentData {
         private int cooldown;
         private Map<Integer, Integer> cooldownLevels = new HashMap<>();
         private String cooldownFormula;
+        private String cooldownGroup;
+        private String interaction = "BLOCK";
+        private String armorChange = "ANY";
+
+        public void setInteraction(String value) {
+            if (value != null) interaction = value.trim().toUpperCase(java.util.Locale.ROOT);
+        }
+
+        public void setArmorChange(String value) {
+            if (value != null) armorChange = value.trim().toUpperCase(java.util.Locale.ROOT);
+        }
+
+        public boolean acceptsVariant(String variant) {
+            if ("INTERACT_BLOCK".equalsIgnoreCase(trigger)) {
+                return "BOTH".equals(interaction) || interaction.equals(variant);
+            }
+            if ("CHANGE_ARMOR".equalsIgnoreCase(trigger)) return armorChange.equals(variant);
+            return true;
+        }
+
+        public String getCooldownGroup() {
+            return cooldownGroup;
+        }
+
+        public void setCooldownGroup(String group) {
+            cooldownGroup = group == null || group.isBlank() ? null : group.trim();
+        }
 
         public String getTrigger() {
             return trigger;
@@ -507,6 +534,16 @@ public class EnchantmentData {
         private String type;
         private String value;
         private Map<String, Object> extraParams = new HashMap<>();
+
+        private List<ConditionConfig> conditions = List.of();
+
+        public List<ConditionConfig> getConditions() {
+            return conditions;
+        }
+
+        public void setConditions(List<ConditionConfig> conditions) {
+            this.conditions = conditions == null ? List.of() : List.copyOf(conditions);
+        }
 
         public ActionConfig() {
         }

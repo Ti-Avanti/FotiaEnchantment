@@ -32,7 +32,30 @@ codex-pools:
   radiant: 6
 
 effects:
-  - trigger: PROJECTILE_HIT_ENTITY
+  - trigger: BOW_ATTACK
+    cooldown: 65
+    conditions:
+      - type: chance
+        value: "{level} * 9"
+      - type: target_is_living
+    actions:
+      - type: ADD_POTION_TARGET
+        potion: "SLOWNESS"
+        duration: "{level} * 40"
+        amplifier: 0
+      - type: DAMAGE_ADD
+        value: "{level} * 0.8"
+      - type: PARTICLE
+        particle: "SNOWFLAKE"
+        count: 16
+        offset: "0.35"
+        at: "TARGET"
+      - type: SOUND
+        sound: "block.powder_snow.step"
+        volume: "0.8"
+        pitch: "0.7"
+        at: "TARGET"
+  - trigger: CROSSBOW_ATTACK
     cooldown: 65
     conditions:
       - type: chance

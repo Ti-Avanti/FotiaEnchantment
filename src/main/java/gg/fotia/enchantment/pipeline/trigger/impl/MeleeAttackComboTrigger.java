@@ -50,8 +50,9 @@ public class MeleeAttackComboTrigger implements Trigger, Listener {
         comboMap.clear();
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onComboAttack(EntityDamageByEntityEvent event) {
+        if (pipeline.getTimedEffects().isSecondaryDamage()) return;
         if (!(event.getDamager() instanceof Player player)) return;
         if (event.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK) return;
         if (!(event.getEntity() instanceof LivingEntity target)) return;

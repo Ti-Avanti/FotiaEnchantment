@@ -1,24 +1,15 @@
 package gg.fotia.enchantment.pipeline.effect.impl;
 
+import gg.fotia.enchantment.pipeline.MaterialFilter;
+import gg.fotia.enchantment.pipeline.effect.DropActions;
 import gg.fotia.enchantment.pipeline.effect.Effect;
 import gg.fotia.enchantment.pipeline.effect.EffectContext;
-import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.entity.Item;
-import org.bukkit.event.Event;
-import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.inventory.ItemStack;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
-/**
- * 自动熔炼效果 - 将挖掘掉落物中的可熔炼物品替换为熔炼产物。
- */
 public class SmeltEffect implements Effect {
 
     private static final Map<Material, Material> SMELT_MAP = new HashMap<>();
@@ -59,63 +50,21 @@ public class SmeltEffect implements Effect {
 
     @Override
     public void execute(EffectContext context) {
-        Event event = context.getTriggerContext().getEvent();
-        if (event instanceof BlockDropItemEvent dropEvent) {
-            smeltDroppedItems(dropEvent.getItems());
-            return;
-        }
-        if (event instanceof BlockBreakEvent breakEvent) {
-            smeltBlockBreakDrops(context, breakEvent);
-        }
+        DropActions.modify(context, stack -> smelt(stack, context));
     }
 
-    private void smeltDroppedItems(List<Item> items) {
-        for (Item itemEntity : items) {
-            ItemStack stack = itemEntity.getItemStack();
-            if (stack == null) continue;
-            ItemStack smelted = smeltStack(stack);
-            if (smelted != null) {
-                itemEntity.setItemStack(smelted);
+    static void smelt(ItemStack stack, EffectContext context) {
+        Material output = SMELT_MAP.get(stack.getType());
+        if (context.parameters().get("recipes") instanceof Map<?, ?> recipes) {
+            for (var entry : recipes.entrySet()) {
+                if (stack.getType().name().equals(MaterialFilter.normalize(String.valueOf(entry.getKey())))) {
+                    output = Material.getMaterial(MaterialFilter.normalize(String.valueOf(entry.getValue())));
+                    break;
+                }
             }
         }
-    }
-
-    private void smeltBlockBreakDrops(EffectContext context, BlockBreakEvent event) {
-        if (!event.isDropItems()) {
-            return;
+        if (output != null && output.isItem() && !output.isAir() && stack.getAmount() <= output.getMaxStackSize()) {
+            stack.setType(output);
         }
-
-        ItemStack tool = context.getTriggerContext().getItem();
-        Collection<ItemStack> drops = event.getBlock().getDrops(tool, event.getPlayer());
-        List<ItemStack> replacementDrops = new ArrayList<>();
-        boolean changed = false;
-        for (ItemStack drop : drops) {
-            ItemStack smelted = smeltStack(drop);
-            if (smelted == null) {
-                replacementDrops.add(drop);
-            } else {
-                replacementDrops.add(smelted);
-                changed = true;
-            }
-        }
-        if (!changed) {
-            return;
-        }
-
-        event.setDropItems(false);
-        Location location = event.getBlock().getLocation().add(0.5, 0.5, 0.5);
-        for (ItemStack replacement : replacementDrops) {
-            if (replacement != null && !replacement.getType().isAir() && replacement.getAmount() > 0) {
-                event.getBlock().getWorld().dropItemNaturally(location, replacement);
-            }
-        }
-    }
-
-    private ItemStack smeltStack(ItemStack stack) {
-        if (stack == null || stack.getType().isAir()) {
-            return null;
-        }
-        Material smelted = SMELT_MAP.get(stack.getType());
-        return smelted == null ? null : new ItemStack(smelted, stack.getAmount());
     }
 }

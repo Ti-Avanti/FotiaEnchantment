@@ -2,6 +2,7 @@ package gg.fotia.enchantment.pipeline;
 
 import gg.fotia.enchantment.pipeline.condition.ConditionRegistry;
 import gg.fotia.enchantment.pipeline.effect.EffectRegistry;
+import gg.fotia.enchantment.pipeline.trigger.TriggerRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -20,35 +21,48 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class EffectPipelineCatalogTest {
 
     @Test
-    void runtimeConditionRegistryMatchesWikiCatalog() throws IOException {
-        Set<String> expected = wikiConditionIds();
-        ConditionRegistry registry = new ConditionRegistry();
+    void bothAuthoringGuidesMatchTheRegisteredCatalogs() throws IOException {
+        TriggerRegistry triggers = new TriggerRegistry();
+        ConditionRegistry conditions = new ConditionRegistry();
+        EffectRegistry actions = new EffectRegistry();
+        EffectPipeline.registerBuiltinTriggers(triggers);
+        EffectPipeline.registerBuiltinConditions(conditions);
+        EffectPipeline.registerBuiltinEffects(actions);
 
-        EffectPipeline.registerBuiltinConditions(registry);
-
-        Set<String> actual = new TreeSet<>(registry.getRegisteredIds());
-        Set<String> missing = new TreeSet<>(expected);
-        missing.removeAll(actual);
-
-        assertTrue(missing.isEmpty(), "Missing condition registrations: " + missing);
-        assertEquals(expected, actual);
-        assertEquals(155, actual.size());
+        assertEquals(162, triggers.getRegisteredIds().size());
+        assertEquals(156, conditions.getRegisteredIds().size());
+        assertEquals(292, actions.getRegisteredIds().size());
+        for (String name : new String[]{"VIBEDOC.md", "VIBEDOC.en.md"}) {
+            String guide = Files.readString(Path.of(name), StandardCharsets.UTF_8);
+            assertEquals(triggers.getRegisteredIds(), rows(guide, "trigger: ([A-Z_0-9]+)"), name);
+            assertEquals(conditions.getRegisteredIds(), rows(block(guide, "id=\"conditions\"", "id=\"direct\""),
+                    "([a-z_0-9]+)"), name);
+            assertEquals(actions.getRegisteredIds(), rows(block(guide, "id=\"direct\"", "id=\"lore\""),
+                    "([A-Z_0-9]+)` \\| `[A-Z_0-9]+"), name);
+        }
+        if (Files.isRegularFile(Path.of("..", "wiki", "app.js"))) {
+            assertEquals(wikiConditionIds(), conditions.getRegisteredIds());
+            assertEquals(wikiEffectIds(), actions.getRegisteredIds());
+        }
     }
 
     @Test
-    void runtimeEffectRegistryMatchesWikiCatalog() throws IOException {
-        Set<String> expected = wikiEffectIds();
-        EffectRegistry registry = new EffectRegistry();
+    void miningGuardKeepsDropAndItemEffectsEnabledDuringSecondaryBreaks() {
+        EffectRegistry actions = new EffectRegistry();
+        EffectPipeline.registerBuiltinEffects(actions);
+        for (String id : actions.getRegisteredIds()) {
+            boolean editsBlocks = id.matches("(BLOCK|AREA|SPHERE|LINE)_.+") || id.equals("VEIN_MINE");
+            assertEquals(editsBlocks, actions.get(id).isBlockOperation(), id);
+        }
+    }
 
-        EffectPipeline.registerBuiltinEffects(registry);
-
-        Set<String> actual = new TreeSet<>(registry.getRegisteredIds());
-        Set<String> missing = new TreeSet<>(expected);
-        missing.removeAll(actual);
-
-        assertTrue(missing.isEmpty(), "Missing effect registrations: " + missing);
-        assertEquals(expected, actual);
-        assertEquals(291, actual.size());
+    private static Set<String> rows(String guide, String idPattern) {
+        Matcher matcher = Pattern.compile("(?m)^\\| `" + idPattern + "` \\|").matcher(guide);
+        Set<String> ids = new TreeSet<>();
+        while (matcher.find()) {
+            assertTrue(ids.add(matcher.group(1)), "Duplicate guide row: " + matcher.group(1));
+        }
+        return ids;
     }
 
     private static Set<String> wikiConditionIds() throws IOException {

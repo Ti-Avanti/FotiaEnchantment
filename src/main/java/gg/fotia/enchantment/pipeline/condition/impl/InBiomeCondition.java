@@ -1,5 +1,6 @@
 package gg.fotia.enchantment.pipeline.condition.impl;
 
+import gg.fotia.enchantment.compat.BukkitRegistryCompat;
 import gg.fotia.enchantment.core.EnchantmentData;
 import gg.fotia.enchantment.pipeline.condition.Condition;
 import gg.fotia.enchantment.pipeline.condition.ConditionContext;
@@ -39,13 +40,12 @@ public class InBiomeCondition implements Condition {
         }
 
         Biome biome = player.getLocation().getBlock().getBiome();
-        NamespacedKey key = biome.getKey();
-        String name = key.getKey().toLowerCase();
-        String full = key.asString().toLowerCase();
+        NamespacedKey key = BukkitRegistryCompat.keyOf(biome);
+        String name = key.getKey();
+        String full = key.asString();
         for (String b : biomes) {
             if (b == null) continue;
-            String bl = b.toLowerCase();
-            if (bl.equals(name) || bl.equals(full)) {
+            if (b.equalsIgnoreCase(name) || b.equalsIgnoreCase(full)) {
                 return true;
             }
         }
