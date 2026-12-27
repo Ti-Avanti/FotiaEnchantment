@@ -192,7 +192,7 @@ effects:
 
 普通铁砧和突破石界面共用以下规则。两个开关都在 `config.yml` 的顶层 `anvil` 下，升级时自动补齐。`obtain.anvil` 仍控制自定义附魔能否通过铁砧获得。
 
-- `anvil.prevent-no-upgrade` 默认 `true`。没有新增附魔或提升等级时，保留物品和经验。设为 `false` 可恢复 Java 版原版行为，满级或低等级的书即使没有提升也可能被消耗。
+- `anvil.prevent-no-upgrade` 默认 `false`，沿用 Java 版原版机制。满级书或低等级书即使没有提升也可能被消耗。服主可设为 `true`，在没有新增附魔或提升等级时阻止合并，保留物品和经验。
 - `anvil.allow-partial-apply` 默认 `true`，沿用原版的部分应用机制。例如给剑使用锋利和保护的混合书，只有锋利生效，整本书都会消耗。设为 `false` 时每条附魔都必须适用，开启无提升保护时每条还必须带来提升。
 - 完全不适用的书始终无法合并。两本同级书按 `max-level` 升级。例如 `vanilla/sharpness.yml` 的上限为 X 时，锋利 V + V 得到 VI。
 

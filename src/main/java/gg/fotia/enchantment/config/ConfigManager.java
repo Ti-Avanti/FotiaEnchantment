@@ -921,7 +921,7 @@ public class ConfigManager {
     }
 
     public boolean isAnvilNoUpgradePrevented() {
-        return mainConfig.getBoolean("anvil.prevent-no-upgrade", true);
+        return mainConfig.getBoolean("anvil.prevent-no-upgrade", false);
     }
 
     public boolean isAnvilPartialApplyAllowed() {

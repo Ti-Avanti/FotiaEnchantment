@@ -80,11 +80,11 @@ obtain:
 # 铁砧附魔书合并
 # EN: Anvil book merging
 anvil:
-  # 没有新增附魔或提升等级时禁止合并。关闭后允许消耗适用但无提升的书。
-  # EN: Block merges with no new or upgraded enchantment. Disable to allow compatible books with no gain.
-  prevent-no-upgrade: true
-  # 允许多附魔书只应用有效条目。关闭后每条都必须有效。完全不适用的书始终禁止合并。
-  # EN: Allow part of a book to apply. Disable to require every entry. Incompatible books are always blocked.
+  # 默认沿用原版机制，适用的书即使没有提升也可能被消耗。设为 true 可阻止无提升的合并。
+  # EN: Vanilla may consume a compatible book even without an upgrade. Set to true to block such merges.
+  prevent-no-upgrade: false
+  # 默认沿用原版机制，多附魔书只应用有效条目。设为 false 要求每条都有效。完全不适用的书始终无法合并。
+  # EN: Apply compatible entries as in vanilla. Set to false to require all entries. Incompatible books are always blocked.
   allow-partial-apply: true
 
 # ============================================

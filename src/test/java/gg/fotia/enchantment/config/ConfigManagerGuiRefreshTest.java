@@ -60,16 +60,29 @@ class ConfigManagerGuiRefreshTest {
     void anvilDefaultsAreAddedOnceAndPreserveExistingSwitches() {
         YamlConfiguration defaults = YamlConfiguration.loadConfiguration(
                 new java.io.File("src/main/resources/config.yml"));
-        assertTrue(defaults.getBoolean("anvil.prevent-no-upgrade"));
+        assertEquals(Boolean.FALSE, defaults.get("anvil.prevent-no-upgrade"));
         assertTrue(defaults.getBoolean("anvil.allow-partial-apply"));
         YamlConfiguration config = new YamlConfiguration();
         config.set("obtain.anvil", false);
         config.set("anvil.allow-partial-apply", false);
 
         assertTrue(ConfigManager.refreshAnvilConfig(config, defaults));
-        assertTrue(config.getBoolean("anvil.prevent-no-upgrade"));
+        assertEquals(Boolean.FALSE, config.get("anvil.prevent-no-upgrade"));
         assertFalse(config.getBoolean("anvil.allow-partial-apply"));
         assertFalse(config.getBoolean("obtain.anvil"));
+        assertFalse(ConfigManager.refreshAnvilConfig(config, defaults));
+    }
+
+    @Test
+    void anvilUpgradeKeepsProtectionWhenAnAdministratorEnabledIt() {
+        YamlConfiguration defaults = YamlConfiguration.loadConfiguration(
+                new java.io.File("src/main/resources/config.yml"));
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("anvil.prevent-no-upgrade", true);
+
+        assertTrue(ConfigManager.refreshAnvilConfig(config, defaults));
+        assertTrue(config.getBoolean("anvil.prevent-no-upgrade"));
+        assertTrue(config.getBoolean("anvil.allow-partial-apply"));
         assertFalse(ConfigManager.refreshAnvilConfig(config, defaults));
     }
 

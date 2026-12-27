@@ -192,7 +192,7 @@ Keep the table weight and price range at the root. Legacy `obtain.enchanting-tab
 
 Anvils and the breakthrough stone menu share these rules. Upgrades add missing settings under the top-level `anvil` section in `config.yml`. The separate `obtain.anvil` switch still controls access to custom enchantments.
 
-- `anvil.prevent-no-upgrade` defaults to `true`. A merge must add an enchantment or raise a level to consume items and XP. Set it to `false` to restore vanilla Java behavior, which can consume a compatible book even at the level cap or when the book has a lower level.
+- `anvil.prevent-no-upgrade` defaults to `false`, matching vanilla Java behavior. A compatible book can be consumed even at the level cap or when the book has a lower level. Set it to `true` to keep items and XP when a merge would neither add an enchantment nor raise a level.
 - `anvil.allow-partial-apply` defaults to `true`, matching vanilla behavior. Applying a Sharpness and Protection book to a sword transfers only Sharpness and consumes the whole book. With `false`, every entry must be compatible and, if no-upgrade protection is enabled, each must add or improve an enchantment.
 - A book with no applicable enchantments is always rejected. Equal-level books combine up to `max-level`. For example, with a cap of X in `vanilla/sharpness.yml`, two Sharpness V books give Sharpness VI.
 
