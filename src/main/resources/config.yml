@@ -77,6 +77,16 @@ obtain:
   # EN: Chance (0.0-1.0) that a librarian trade refresh injects a custom enchanted book trade
   villager-trade-inject-chance: 0.25
 
+# 铁砧附魔书合并
+# EN: Anvil book merging
+anvil:
+  # 没有新增附魔或提升等级时禁止合并。关闭后允许消耗适用但无提升的书。
+  # EN: Block merges with no new or upgraded enchantment. Disable to allow compatible books with no gain.
+  prevent-no-upgrade: true
+  # 允许多附魔书只应用有效条目。关闭后每条都必须有效。完全不适用的书始终禁止合并。
+  # EN: Allow part of a book to apply. Disable to require every entry. Incompatible books are always blocked.
+  allow-partial-apply: true
+
 # ============================================
 # 砂轮
 # EN: Grindstone behavior

@@ -19,7 +19,6 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.enchantment.EnchantItemEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
-import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.ItemStack;
@@ -184,7 +183,7 @@ public class EnchantListener implements Listener {
                 sourceEnchants,
                 enchantManager::getEnchantment,
                 data -> pdc.isApplicable(mergeTarget, data),
-                mergeTarget.getType() == Material.ENCHANTED_BOOK,
+                false,
                 EnchantmentLimitPolicy.countEnchantments(mergeTarget, pdc),
                 max,
                 (data, currentIds) -> EnchantmentGroupPolicy.canAddToGroup(
@@ -194,11 +193,8 @@ public class EnchantListener implements Listener {
             for (Map.Entry<String, Integer> entry : merge.enchantments().entrySet()) {
                 pdc.addEnchantment(result, entry.getKey(), entry.getValue());
             }
-            HumanEntity viewer = event.getView().getPlayer();
-            Player player = viewer instanceof Player p ? p : null;
-            if (!updateSingleBookDisplay(player, result, merge.enchantments(), enchantManager)) {
-                EnchantmentLoreCleaner.applyGeneratedLore(plugin, player, result);
-            }
+            Player player = event.getView().getPlayer() instanceof Player p ? p : null;
+            EnchantmentLoreCleaner.applyGeneratedLore(plugin, player, result);
             event.setResult(result);
             event.getView().setRepairCost(Math.max(1, event.getView().getRepairCost()));
         }
@@ -209,46 +205,13 @@ public class EnchantListener implements Listener {
             return null;
         }
 
-        ItemStack target;
-        ItemStack source;
-        if (second.getType() == Material.ENCHANTED_BOOK) {
-            target = first;
-            source = second;
-        } else if (first.getType() == Material.ENCHANTED_BOOK && second.getType() != Material.ENCHANTED_BOOK) {
-            target = second;
-            source = first;
-        } else if (first.getType() == second.getType()) {
-            target = first;
-            source = second;
-        } else {
-            return null;
+        // 附魔书由 AnvilBookMerge 统一处理，此处仅处理同类装备修复。
+        if (first.getType() == second.getType() && first.getType() != Material.ENCHANTED_BOOK) {
+            ItemStack result = currentResult != null && currentResult.getType() == first.getType()
+                    ? currentResult.clone() : first.clone();
+            return new AnvilMergeInput(first, second, result);
         }
-
-        ItemStack result = currentResult != null && !currentResult.getType().isAir()
-                && currentResult.getType() == target.getType()
-                ? currentResult.clone()
-                : target.clone();
-        return new AnvilMergeInput(target, source, result);
-    }
-
-    private boolean updateSingleBookDisplay(Player player,
-                                            ItemStack result,
-                                            Map<String, Integer> enchantments,
-                                            EnchantmentManager enchantManager) {
-        if (result == null || result.getType() != Material.ENCHANTED_BOOK || enchantments.size() != 1) {
-            return false;
-        }
-        if (plugin.getCustomItemManager() == null || plugin.getCustomItemManager().getStellarisCodex() == null) {
-            return false;
-        }
-        Map.Entry<String, Integer> entry = enchantments.entrySet().iterator().next();
-        EnchantmentData data = enchantManager.getEnchantment(entry.getKey());
-        if (data == null) {
-            return false;
-        }
-        plugin.getCustomItemManager().getStellarisCodex()
-                .updateEnchantedBookDisplay(player, result, data, entry.getValue());
-        return true;
+        return null;
     }
 
     private EnchantmentData pickWeighted(List<EnchantmentData> list,

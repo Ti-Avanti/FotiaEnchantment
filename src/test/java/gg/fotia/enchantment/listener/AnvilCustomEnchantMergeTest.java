@@ -177,6 +177,50 @@ class AnvilCustomEnchantMergeTest {
         assertEquals(Map.of("frost_shield", 1), result.enchantments());
     }
 
+    @Test
+    void incompatibleBooksAreDeniedEvenWithVanillaConsumptionEnabled() {
+        assertFalse(AnvilBookMerge.allows(1, 0, 0, false, true));
+        assertFalse(AnvilBookMerge.allows(0, 0, 0, false, false));
+        assertTrue(AnvilBookMerge.allows(1, 1, 0, false, false));
+        assertFalse(AnvilBookMerge.allows(1, 1, 0, true, true));
+    }
+
+    @Test
+    void strictModeChecksAllEntriesAcrossBothEnchantTypes() {
+        assertTrue(AnvilBookMerge.allows(2, 1, 1, true, true));
+        assertFalse(AnvilBookMerge.allows(2, 1, 1, false, false));
+        assertFalse(AnvilBookMerge.allows(2, 2, 1, true, false));
+        assertTrue(AnvilBookMerge.allows(2, 2, 1, false, false));
+        assertTrue(AnvilBookMerge.allows(2, 2, 2, true, false));
+    }
+
+    @Test
+    void customMergeSeparatesNoGainFromInvalidEntries() {
+        EnchantmentData data = enchant("xp_boost", 3);
+        var result = AnvilCustomEnchantMerge.merge(Map.of("xp_boost", 3),
+                Map.of("xp_boost", 2, "missing", 1),
+                id -> "xp_boost".equals(id) ? data : null, ignored -> true, false, 1, 8);
+        assertEquals(1, result.eligible());
+        assertEquals(0, result.upgrades());
+        assertEquals(Map.of("xp_boost", 3), result.enchantments());
+    }
+
+    @Test
+    void vanillaMergeUsesConfiguredCapForEqualLevelsAndHigherBooks() {
+        var result = AnvilBookMerge.mergeVanillaEnchantments(Map.of("sharpness", 5, "mending", 1),
+                Map.of("sharpness", 5, "mending", 1, "protection", 8, "wrong", 2),
+                id -> !"wrong".equals(id), (id, existing) -> false,
+                id -> switch (id) {
+                    case "sharpness" -> 10;
+                    case "protection" -> 4;
+                    default -> 1;
+                }, 2, -1);
+        assertEquals(Map.of("sharpness", 6, "mending", 1, "protection", 4), result.enchantments());
+        assertEquals(3, result.eligible());
+        assertEquals(2, result.upgrades());
+        assertEquals(1, result.added());
+    }
+
     private static EnchantmentData enchant(String id, int maxLevel) {
         EnchantmentData data = new EnchantmentData();
         data.setId(id);

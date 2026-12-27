@@ -1,6 +1,6 @@
-# FotiaEnchantment · Enchantment configuration and AI authoring guide (v1.2.0)
+# FotiaEnchantment · Enchantment configuration and AI authoring guide (v1.2.1)
 
-Choose an event, check its targets, blocks and values, then use the action tables to set parameters. This guide covers 162 triggers, 156 conditions and 292 actions. If you are upgrading, install the v1.2.0 JAR before using the new parameters.
+Choose an event, check its targets, blocks and values, then use the action tables to set parameters. This guide covers 162 triggers, 156 conditions and 292 actions. If you are upgrading, install the v1.2.1 JAR before using the new parameters.
 
 [3×3×3 mining](#mining) · [Schema](#schema) · [Cooldowns and formulas](#rules) · [162 triggers](#triggers) · [156 conditions](#conditions) · [22 direct actions](#direct) · [270 combined actions](#combined) · [Language and placeholders](#lore) · [Templates](#templates) · [Vanilla overrides](#vanilla) · [Troubleshooting](#checks)
 
@@ -187,6 +187,14 @@ Keep the table weight and price range at the root. Legacy `obtain.enchanting-tab
 - `SWORD`, `AXE`, `PICKAXE`, `SHOVEL` and `HOE` each expand to wood, stone, iron, gold, diamond and netherite.
 - `HELMET`, `CHESTPLATE`, `LEGGINGS` and `BOOTS` cover leather, chainmail, iron, gold, diamond and netherite. The helmet category includes the turtle helmet.
 - `BOW`, `CROSSBOW`, `TRIDENT`, `FISHING_ROD`, `SHIELD` and `ELYTRA` match the corresponding items individually. For extra materials verify the target server's Bukkit names and list them explicitly, for example `[DIAMOND_PICKAXE, NETHERITE_PICKAXE]`.
+
+### Merging enchanted books on an anvil
+
+Anvils and the breakthrough stone menu share these rules. Upgrades add missing settings under the top-level `anvil` section in `config.yml`. The separate `obtain.anvil` switch still controls access to custom enchantments.
+
+- `anvil.prevent-no-upgrade` defaults to `true`. A merge must add an enchantment or raise a level to consume items and XP. Set it to `false` to restore vanilla Java behavior, which can consume a compatible book even at the level cap or when the book has a lower level.
+- `anvil.allow-partial-apply` defaults to `true`, matching vanilla behavior. Applying a Sharpness and Protection book to a sword transfers only Sharpness and consumes the whole book. With `false`, every entry must be compatible and, if no-upgrade protection is enabled, each must add or improve an enchantment.
+- A book with no applicable enchantments is always rejected. Equal-level books combine up to `max-level`. For example, with a cap of X in `vanilla/sharpness.yml`, two Sharpness V books give Sharpness VI.
 
 <a id="rules"></a>
 ## Effect blocks, cooldowns and formulas

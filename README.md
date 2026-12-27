@@ -123,7 +123,7 @@ mvn clean package
 构建完成后使用：
 
 ```text
-target/FotiaEnchantment-1.2.0.jar
+target/FotiaEnchantment-1.2.1.jar
 ```
 
 ## 开源协议

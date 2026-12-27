@@ -1,6 +1,6 @@
-# FotiaEnchantment · 附魔配置与 AI 写作指南（v1.2.0）
+# FotiaEnchantment · 附魔配置与 AI 写作指南（v1.2.1）
 
-先选事件，确认它提供的目标、方块和数值，再按动作表填写参数。本指南涵盖 162 个触发器、156 个条件和 292 个动作。从旧版升级时，请先安装 v1.2.0 的 JAR，再使用新参数。
+先选事件，确认它提供的目标、方块和数值，再按动作表填写参数。本指南涵盖 162 个触发器、156 个条件和 292 个动作。从旧版升级时，请先安装 v1.2.1 的 JAR，再使用新参数。
 
 [3×3×3 范围挖掘](#mining) · [配置字段](#schema) · [冷却与公式](#rules) · [触发器 162](#triggers) · [条件 156](#conditions) · [直接效果 22](#direct) · [组合效果 270](#combined) · [语言与占位符](#lore) · [完整模板](#templates) · [原版覆盖](#vanilla) · [排错与检查](#checks)
 
@@ -187,6 +187,14 @@ effects:
 - `SWORD`, `AXE`, `PICKAXE`, `SHOVEL`, `HOE` 各含木、石、铁、金、钻石、下界合金六种材质。
 - `HELMET`, `CHESTPLATE`, `LEGGINGS`, `BOOTS` 含皮革、锁链、铁、金、钻石、下界合金。头盔还含海龟壳。
 - `BOW`, `CROSSBOW`, `TRIDENT`, `FISHING_ROD`, `SHIELD`, `ELYTRA` 各代表同名物品。额外材质要核对目标服务器的 Bukkit 名称并显式列出，例如 `[DIAMOND_PICKAXE, NETHERITE_PICKAXE]`。
+
+### 铁砧合并附魔书
+
+普通铁砧和突破石界面共用以下规则。两个开关都在 `config.yml` 的顶层 `anvil` 下，升级时自动补齐。`obtain.anvil` 仍控制自定义附魔能否通过铁砧获得。
+
+- `anvil.prevent-no-upgrade` 默认 `true`。没有新增附魔或提升等级时，保留物品和经验。设为 `false` 可恢复 Java 版原版行为，满级或低等级的书即使没有提升也可能被消耗。
+- `anvil.allow-partial-apply` 默认 `true`，沿用原版的部分应用机制。例如给剑使用锋利和保护的混合书，只有锋利生效，整本书都会消耗。设为 `false` 时每条附魔都必须适用，开启无提升保护时每条还必须带来提升。
+- 完全不适用的书始终无法合并。两本同级书按 `max-level` 升级。例如 `vanilla/sharpness.yml` 的上限为 X 时，锋利 V + V 得到 VI。
 
 <a id="rules"></a>
 ## 效果块、冷却与公式

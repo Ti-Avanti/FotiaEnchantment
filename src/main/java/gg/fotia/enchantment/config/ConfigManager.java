@@ -181,6 +181,9 @@ public class ConfigManager {
         if (issues.isEmpty() && ensureItemValidityBatchConfig(mainConfig)) {
             mainConfig = loadConfig("config.yml", issues);
         }
+        if (issues.isEmpty()) {
+            ensureAnvilConfig(mainConfig);
+        }
         rarityConfig = loadConfig("rarity.yml", issues);
         groupsConfig = loadConfig("groups.yml", issues);
         loadGuiConfigs(issues);
@@ -296,6 +299,47 @@ public class ConfigManager {
             plugin.getLogger().severe("无法保存默认配置文件: " + resourcePath);
             e.printStackTrace();
         }
+    }
+
+    private void ensureAnvilConfig(YamlConfiguration config) {
+        if (config.contains("anvil.prevent-no-upgrade") && config.contains("anvil.allow-partial-apply")) {
+            return;
+        }
+        File file = new File(plugin.getDataFolder(), "config.yml");
+        try (InputStream stream = plugin.getResource("config.yml")) {
+            if (stream == null) return;
+            YamlConfiguration defaults = YamlConfiguration.loadConfiguration(
+                    new java.io.InputStreamReader(stream, StandardCharsets.UTF_8));
+            boolean append = !config.contains("anvil");
+            if (!refreshAnvilConfig(config, defaults)) return;
+            if (append) {
+                // 首次迁移只追加新段落，保留服主已有的注释和排版。
+                YamlConfiguration addition = new YamlConfiguration();
+                refreshAnvilConfig(addition, defaults);
+                Files.writeString(file.toPath(), "\n" + addition.saveToString(), StandardCharsets.UTF_8,
+                        StandardOpenOption.APPEND);
+            } else {
+                config.save(file);
+            }
+        } catch (IOException ex) {
+            plugin.getLogger().warning("无法向 config.yml 写入铁砧配置: " + ex.getMessage());
+        }
+    }
+
+    static boolean refreshAnvilConfig(YamlConfiguration config, YamlConfiguration defaults) {
+        ConfigurationSection anvil = defaults.getConfigurationSection("anvil");
+        if (anvil == null || (config.contains("anvil") && !config.isConfigurationSection("anvil"))) {
+            return false;
+        }
+        boolean changed = false;
+        for (String key : anvil.getKeys(false)) {
+            String path = "anvil." + key;
+            if (config.contains(path, true)) continue;
+            config.set(path, anvil.get(key));
+            config.setComments(path, anvil.getComments(key));
+            changed = true;
+        }
+        return changed;
     }
 
     private boolean appendMissingGrindstoneConfig(YamlConfiguration config) {
@@ -874,6 +918,14 @@ public class ConfigManager {
      */
     public boolean isAnvilEnabled() {
         return mainConfig.getBoolean("obtain.anvil", true);
+    }
+
+    public boolean isAnvilNoUpgradePrevented() {
+        return mainConfig.getBoolean("anvil.prevent-no-upgrade", true);
+    }
+
+    public boolean isAnvilPartialApplyAllowed() {
+        return mainConfig.getBoolean("anvil.allow-partial-apply", true);
     }
 
     /**

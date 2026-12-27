@@ -4,6 +4,7 @@ import gg.fotia.enchantment.FotiaEnchantment;
 import gg.fotia.enchantment.compat.BukkitItemFlags;
 import gg.fotia.enchantment.config.VanillaConfig;
 import gg.fotia.enchantment.config.VanillaConfig.VanillaOverride;
+import gg.fotia.enchantment.listener.AnvilBookMerge;
 import gg.fotia.enchantment.lore.item.EnchantmentDisplayPolicy;
 import gg.fotia.enchantment.lore.item.EnchantmentLoreCleaner;
 import io.papermc.paper.registry.RegistryAccess;
@@ -21,9 +22,11 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.enchantment.EnchantItemEvent;
 import org.bukkit.event.enchantment.PrepareItemEnchantEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -341,15 +344,13 @@ public class VanillaManager implements Listener {
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPrepareAnvil(PrepareAnvilEvent event) {
-        ItemStack result = event.getResult();
-        boolean fallbackResult = false;
-        if (result == null || result.getType() == Material.AIR) {
-            result = fallbackReversedAnvilResult(event);
-            fallbackResult = result != null && !result.getType().isAir();
-            if (result == null || result.getType() == Material.AIR) {
-                return;
-            }
+        AnvilBookMerge.Plan plan = AnvilBookMerge.plan(plugin, event.getInventory());
+        if (plan != null) {
+            prepareBookMerge(event, plan);
+            return;
         }
+        ItemStack result = event.getResult();
+        if (result == null || result.getType().isAir()) return;
         ItemStack displaySource = result.clone();
 
         ItemMeta meta = result.getItemMeta();
@@ -431,9 +432,6 @@ public class VanillaManager implements Listener {
         if (modified) {
             result.setItemMeta(meta);
         }
-        if (!modified && fallbackResult) {
-            return;
-        }
         if (isAnvilResultOverLimit(event, result)) {
             event.setResult(null);
             return;
@@ -441,6 +439,50 @@ public class VanillaManager implements Listener {
         modified |= applyAnvilResultDisplay(event, result, displaySource);
         if (modified) {
             event.setResult(result);
+        }
+    }
+
+    private void prepareBookMerge(PrepareAnvilEvent event, AnvilBookMerge.Plan plan) {
+        if (!plan.allowed()) {
+            event.setResult(null);
+            return;
+        }
+        ItemStack base = event.getResult();
+        boolean fallback = base == null || base.getType().isAir();
+        if (fallback) {
+            // 旧 PDC 书和反向放置没有原版预览，不能借此绕过过高的修复费用。
+            boolean reversed = event.getInventory().getItem(1).getType() != Material.ENCHANTED_BOOK;
+            if ((!reversed && !plan.customApplicable())
+                    || event.getView().getRepairCost() >= event.getView().getMaximumRepairCost()) {
+                return;
+            }
+            base = plan.target();
+        } else if (base.getType() != plan.target().getType()) {
+            return;
+        }
+        Player player = event.getView().getPlayer() instanceof Player p ? p : null;
+        ItemStack result = plan.apply(plugin, player, base);
+        if (isAnvilResultOverLimit(event, result)) {
+            event.setResult(null);
+            return;
+        }
+        applyAnvilResultDisplay(event, result, base);
+        event.setResult(result);
+        if (fallback) {
+            event.getView().setRepairCost(Math.max(1, event.getView().getRepairCost()));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onTakeAnvilResult(InventoryClickEvent event) {
+        if (event.getRawSlot() != 2 || !(event.getInventory() instanceof AnvilInventory inventory)) return;
+        ItemStack result = event.getCurrentItem();
+        if (result == null || result.getType().isAir()) return;
+        AnvilBookMerge.Plan plan = AnvilBookMerge.plan(plugin, inventory);
+        if (plan != null && !plan.matches(plugin.getEnchantmentManager().getPdcManager(), result)) {
+            // 包括 Shift、数字键和普通点击，阻止取出重载配置前的旧预览。
+            event.setCancelled(true);
+            event.setCurrentItem(null);
         }
     }
 
@@ -546,17 +588,6 @@ public class VanillaManager implements Listener {
             return second;
         }
         return null;
-    }
-
-    private ItemStack fallbackReversedAnvilResult(PrepareAnvilEvent event) {
-        ItemStack first = event.getInventory().getItem(0);
-        ItemStack second = event.getInventory().getItem(1);
-        if (first == null || second == null || second.getType().isAir()
-                || first.getType() != Material.ENCHANTED_BOOK
-                || second.getType() == Material.ENCHANTED_BOOK) {
-            return null;
-        }
-        return second.clone();
     }
 
     private void removeConflictingEnchantingTableAdds(ItemStack item,
@@ -794,15 +825,13 @@ public class VanillaManager implements Listener {
     }
 
     private boolean mergeAnvilInputVanillaEnchantments(PrepareAnvilEvent event, ItemStack result, ItemMeta resultMeta) {
-        ItemStack first = event.getInventory().getItem(0);
-        ItemStack second = event.getInventory().getItem(1);
-        ItemStack target = anvilMergeTarget(first, second);
-        ItemStack source = anvilMergeSource(first, second);
-        if (target == null || source == null || result.getType() != target.getType()) {
+        ItemStack target = event.getInventory().getItem(0);
+        ItemStack source = event.getInventory().getItem(1);
+        if (target == null || source == null || target.getType() != source.getType()
+                || result.getType() != target.getType()) {
             return false;
         }
-
-        Map<Enchantment, Integer> incoming = incomingVanillaEnchants(target, source);
+        Map<Enchantment, Integer> incoming = source.getEnchantments();
         if (incoming.isEmpty()) {
             return false;
         }
@@ -857,42 +886,16 @@ public class VanillaManager implements Listener {
         return Math.max(0, max - EnchantmentLimitPolicy.countEnchantments(resultMeta, pdc));
     }
 
-    private ItemStack anvilMergeTarget(ItemStack first, ItemStack second) {
-        if (first == null || second == null || first.getType().isAir() || second.getType().isAir()) {
-            return null;
-        }
-        if (first.getType() == Material.ENCHANTED_BOOK && second.getType() != Material.ENCHANTED_BOOK) {
-            return second;
-        }
-        return first;
-    }
-
-    private ItemStack anvilMergeSource(ItemStack first, ItemStack second) {
-        if (first == null || second == null || first.getType().isAir() || second.getType().isAir()) {
-            return null;
-        }
-        if (first.getType() == Material.ENCHANTED_BOOK && second.getType() != Material.ENCHANTED_BOOK) {
-            return first;
-        }
-        return second;
+    public boolean conflictsWithCustom(Enchantment enchant, EnchantmentData custom) {
+        if (custom == null) return false;
+        VanillaOverride override = getOverrideFor(enchant);
+        return EnchantmentConflictPolicy.referencesBukkit(custom, enchant)
+                || (override != null && override.conflictsWithBukkitKey(
+                        EnchantmentRegistry.getNamespace() + ":" + custom.getId(), custom.getId()));
     }
 
     public boolean hasAnvilConflict(Enchantment enchant, Map<Enchantment, Integer> existingEnchants) {
         return hasConflictWith(enchant, existingEnchants);
-    }
-
-    private Map<Enchantment, Integer> incomingVanillaEnchants(ItemStack first, ItemStack second) {
-        ItemMeta secondMeta = second.getItemMeta();
-        if (secondMeta == null) {
-            return Collections.emptyMap();
-        }
-        if (second.getType() == Material.ENCHANTED_BOOK && secondMeta instanceof EnchantmentStorageMeta storageMeta) {
-            return storageMeta.getStoredEnchants();
-        }
-        if (second.getType() == first.getType()) {
-            return secondMeta.getEnchants();
-        }
-        return Collections.emptyMap();
     }
 
     private int vanillaEnchantLevel(ItemStack item, Enchantment enchant) {
@@ -919,7 +922,7 @@ public class VanillaManager implements Listener {
         return EnchantmentLimitPolicy.isLimitWorsened(resultCount, firstCount, secondCount, max);
     }
 
-    static int mergeAnvilLevel(int existingLevel, int incomingLevel, int maxLevel) {
+    public static int mergeAnvilLevel(int existingLevel, int incomingLevel, int maxLevel) {
         int cap = Math.max(1, maxLevel);
         if (existingLevel <= 0) {
             return Math.min(incomingLevel, cap);
